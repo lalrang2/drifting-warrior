@@ -12,7 +12,9 @@
 - [x] M005: Camera Tracking & Look-Ahead — src/engine/core/Camera.ts with smooth tracking, velocity look-ahead, zoom bounds, and world-edge clamps.
 - [x] M005.2: Export Camera, constants, and types from src/engine/index.ts and wire Camera tracking with pixel-snapped draw coordinates into PixelCanvas and src/App.tsx.
 - [x] M006: 5-Layer Parallax Sky & Horizon Renderer — Aerial-perspective 5-layer parallax math (0.05x/0.15x/0.35x/0.65x/1.0x) rendering Low Crown sky gradient and layered silhouettes.
-- [ ] M007: Unified InputManager (Keyboard & Mouse) — src/engine/core/InputManager.ts with locked PC controls (WASD/Arrows, Space, Shift, Right-Click/E, Left-Click/J, F, Escape, prevent contextmenu on canvas).
+- [x] M007: Unified InputManager (Keyboard & Mouse) — src/engine/core/InputManager.ts with locked PC controls (WASD/Arrows, Space, Shift, Right-Click/E, Left-Click/J, F, Escape, prevent contextmenu on canvas).
+- [ ] M007.2: Create src/engine/core/InputManager.ts with keyboard, mouse button, mouse wheel, pointer virtual-canvas coordinate tracking, canvas contextmenu prevention, and blur key-clearing.
+- [ ] M007.3: Export InputManager and InputBindings from src/engine/index.ts and wire InputManager into src/App.tsx.
 - [ ] M008: 120ms Input Buffering & Safe Vector Norm — 120ms action input buffer for jump/hat/interact and normalized 2D thrust vector with zero-vector guard against opposing-key NaN.
 - [ ] M009: Hero Entity & Shaded Round Sprite — 24x24 round hero (14x14 body, 18x7 wide-brimmed hat, dual thruster nozzles, 3-tone shading, 1px dark-tinted outline) spawned above a solid ground pad.
 - [ ] M010: 360-Degree Floaty Thruster Flight Physics — src/engine/physics/PlayerController.ts with exact Doc 06 constants (thrust 520, boost 860, maxAir 165/245, drag 2.4, flight gravity 55, diagonal normalization) wired to window.__DW_QA__.player.
