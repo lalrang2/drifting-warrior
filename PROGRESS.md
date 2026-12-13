@@ -11,7 +11,7 @@
 - [x] M004: Crisp Pixel Canvas Shell & QA Bridge — 640x360 integer-scaled HTML5 canvas (image-rendering: pixelated, imageSmoothingEnabled=false), thin React shell, and window.__DW_QA__.getSnapshot().
 - [x] M005: Camera Tracking & Look-Ahead — src/engine/core/Camera.ts with smooth tracking, velocity look-ahead, zoom bounds, and world-edge clamps.
 - [x] M005.2: Export Camera, constants, and types from src/engine/index.ts and wire Camera tracking with pixel-snapped draw coordinates into PixelCanvas and src/App.tsx.
-- [ ] M006: 5-Layer Parallax Sky & Horizon Renderer — Aerial-perspective 5-layer parallax math (0.05x/0.15x/0.35x/0.65x/1.0x) rendering Low Crown sky gradient and layered silhouettes.
+- [x] M006: 5-Layer Parallax Sky & Horizon Renderer — Aerial-perspective 5-layer parallax math (0.05x/0.15x/0.35x/0.65x/1.0x) rendering Low Crown sky gradient and layered silhouettes.
 - [ ] M007: Unified InputManager (Keyboard & Mouse) — src/engine/core/InputManager.ts with locked PC controls (WASD/Arrows, Space, Shift, Right-Click/E, Left-Click/J, F, Escape, prevent contextmenu on canvas).
 - [ ] M008: 120ms Input Buffering & Safe Vector Norm — 120ms action input buffer for jump/hat/interact and normalized 2D thrust vector with zero-vector guard against opposing-key NaN.
 - [ ] M009: Hero Entity & Shaded Round Sprite — 24x24 round hero (14x14 body, 18x7 wide-brimmed hat, dual thruster nozzles, 3-tone shading, 1px dark-tinted outline) spawned above a solid ground pad.

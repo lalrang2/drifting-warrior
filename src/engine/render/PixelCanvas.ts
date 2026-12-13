@@ -1,26 +1,31 @@
 import type { UserSettings } from '../../data/schemas';
 import { TILE_SIZE, VIRTUAL_HEIGHT, VIRTUAL_WIDTH } from '../../ui/theme';
 import type { Camera, CameraSnapshot } from '../core/Camera';
+import {
+  LOW_CROWN_PARALLAX_PALETTE,
+  ParallaxRenderer,
+} from './ParallaxRenderer';
+import type { ParallaxLayerOffsets } from './ParallaxRenderer';
 
 export const LOW_CROWN_WORLD_WIDTH = 60 * TILE_SIZE;
 export const LOW_CROWN_WORLD_HEIGHT = VIRTUAL_HEIGHT;
 
 export const LOW_CROWN_PALETTE = {
-  deepIndigo: '#14182B',
-  outlineIndigo: '#1A1E33',
-  skyTop: '#2B3359',
-  skyMid1: '#3B4570',
-  skyMid2: '#4C5886',
-  skyMid3: '#5C6C98',
-  skyHorizon: '#6A7AA6',
-  terrainLight: '#A89F91',
-  terrainMid: '#7C7267',
-  terrainShadow: '#4A433D',
-  ancientStone: '#D8C7A8',
-  ancientAccent: '#5CA4A9',
-  regimeMetal: '#4F5D75',
-  regimeHazard: '#E07A5F',
-  ambientGlow: '#F2CC8F',
+  deepIndigo: LOW_CROWN_PARALLAX_PALETTE.deepIndigo,
+  outlineIndigo: LOW_CROWN_PARALLAX_PALETTE.outlineIndigo,
+  skyTop: LOW_CROWN_PARALLAX_PALETTE.skyTop,
+  skyMid1: LOW_CROWN_PARALLAX_PALETTE.skyMid1,
+  skyMid2: LOW_CROWN_PARALLAX_PALETTE.skyMid2,
+  skyMid3: LOW_CROWN_PARALLAX_PALETTE.skyMid3,
+  skyHorizon: LOW_CROWN_PARALLAX_PALETTE.skyHorizon,
+  terrainLight: LOW_CROWN_PARALLAX_PALETTE.terrainLight,
+  terrainMid: LOW_CROWN_PARALLAX_PALETTE.terrainMid,
+  terrainShadow: LOW_CROWN_PARALLAX_PALETTE.terrainShadow,
+  ancientStone: LOW_CROWN_PARALLAX_PALETTE.ancientStone,
+  ancientAccent: LOW_CROWN_PARALLAX_PALETTE.ancientAccent,
+  regimeMetal: LOW_CROWN_PARALLAX_PALETTE.regimeMetal,
+  regimeHazard: LOW_CROWN_PARALLAX_PALETTE.regimeHazard,
+  ambientGlow: LOW_CROWN_PARALLAX_PALETTE.ambientGlow,
 } as const;
 
 export interface CanvasDisplayMetrics {
@@ -42,19 +47,6 @@ export interface CameraDrawState {
   centerY: number;
 }
 
-const SKY_BAND_HEX = [
-  LOW_CROWN_PALETTE.skyTop,
-  LOW_CROWN_PALETTE.skyMid1,
-  LOW_CROWN_PALETTE.skyMid2,
-  LOW_CROWN_PALETTE.skyMid3,
-  LOW_CROWN_PALETTE.skyHorizon,
-] as const;
-
-const BAYER_2X2: readonly [readonly [number, number], readonly [number, number]] = [
-  [0, 2],
-  [3, 1],
-];
-
 const FLOOR_TOP_Y = 19 * TILE_SIZE;
 const DEFAULT_CENTER_DRAW_X = (LOW_CROWN_WORLD_WIDTH - VIRTUAL_WIDTH) / 2;
 
@@ -68,15 +60,6 @@ export function snapPixelCoord(value: number): number {
 
 function isCameraInstance(value: Camera | CameraSnapshot): value is Camera {
   return typeof (value as Camera).getSnapshot === 'function';
-}
-
-function hexToRgb(hex: string): [number, number, number] {
-  const clean = hex.startsWith('#') ? hex.slice(1) : hex;
-  const parsed = Number.parseInt(clean, 16);
-  if (!Number.isFinite(parsed)) {
-    return [43, 51, 89];
-  }
-  return [(parsed >> 16) & 255, (parsed >> 8) & 255, parsed & 255];
 }
 
 export function computeIntegerCanvasMetrics(
@@ -184,6 +167,8 @@ function drawRegimeCheckpointPillar(
   ctx.fillRect(x + 1, y + 1, width - 2, height - 1);
   ctx.fillStyle = LOW_CROWN_PALETTE.terrainMid;
   ctx.fillRect(x + 3, y + 3, width - 10, height - 3);
+  ctx.fillStyle = LOW_CROWN_PALETTE.ancientStone;
+  ctx.fillRect(x + 3, y + 3, width - 10, 2);
   ctx.fillStyle = LOW_CROWN_PALETTE.regimeMetal;
   ctx.fillRect(x + 2, y + 18, width - 4, 18);
   ctx.fillStyle = LOW_CROWN_PALETTE.outlineIndigo;
@@ -191,68 +176,6 @@ function drawRegimeCheckpointPillar(
   ctx.fillRect(x + width - 6, y + 20, 2, 2);
   ctx.fillRect(x + 4, y + 32, 2, 2);
   ctx.fillRect(x + width - 6, y + 32, 2, 2);
-}
-
-function createLowCrownSkyCanvas(): HTMLCanvasElement | null {
-  if (typeof document === 'undefined') {
-    return null;
-  }
-  const offscreen = document.createElement('canvas');
-  offscreen.width = VIRTUAL_WIDTH;
-  offscreen.height = VIRTUAL_HEIGHT;
-  const ctx = offscreen.getContext('2d', { alpha: false }) ?? offscreen.getContext('2d');
-  if (!ctx) {
-    return null;
-  }
-  ctx.imageSmoothingEnabled = false;
-
-  const bandRgb = SKY_BAND_HEX.map(hexToRgb);
-  const skyImage = ctx.createImageData(VIRTUAL_WIDTH, FLOOR_TOP_Y);
-  const pixels = skyImage.data;
-  const maxBandIndex = bandRgb.length - 1;
-
-  for (let y = 0; y < FLOOR_TOP_Y; y += 1) {
-    const bandPos = (y / Math.max(1, FLOOR_TOP_Y - 1)) * maxBandIndex;
-    const baseIndex = Math.min(maxBandIndex - 1, Math.floor(bandPos));
-    const frac = bandPos - baseIndex;
-    const rowParity = (y >> 1) & 1;
-    const lower = bandRgb[baseIndex];
-    const upper = bandRgb[baseIndex + 1];
-
-    for (let x = 0; x < VIRTUAL_WIDTH; x += 1) {
-      const colParity = (x >> 1) & 1;
-      const threshold = (BAYER_2X2[rowParity][colParity] + 0.5) / 4;
-      const chosen = frac > threshold ? upper : lower;
-      const offset = (y * VIRTUAL_WIDTH + x) * 4;
-      pixels[offset] = chosen[0];
-      pixels[offset + 1] = chosen[1];
-      pixels[offset + 2] = chosen[2];
-      pixels[offset + 3] = 255;
-    }
-  }
-  ctx.putImageData(skyImage, 0, 0);
-
-  ctx.fillStyle = LOW_CROWN_PALETTE.terrainShadow;
-  ctx.fillRect(0, FLOOR_TOP_Y, VIRTUAL_WIDTH, VIRTUAL_HEIGHT - FLOOR_TOP_Y);
-
-  const starPositions: ReadonlyArray<readonly [number, number]> = [
-    [54, 34], [118, 22], [186, 48], [262, 28], [344, 42],
-    [422, 19], [496, 52], [588, 30], [88, 74], [308, 66],
-  ];
-  for (let i = 0; i < starPositions.length; i += 1) {
-    const [sx, sy] = starPositions[i];
-    ctx.fillStyle = i % 2 === 0 ? LOW_CROWN_PALETTE.ancientStone : LOW_CROWN_PALETTE.ambientGlow;
-    ctx.fillRect(sx, sy, 1, 1);
-  }
-
-  ctx.fillStyle = LOW_CROWN_PALETTE.ambientGlow;
-  ctx.fillRect(524, 42, 14, 14);
-  ctx.fillStyle = LOW_CROWN_PALETTE.ancientStone;
-  ctx.fillRect(526, 44, 10, 10);
-  ctx.fillStyle = LOW_CROWN_PALETTE.skyMid1;
-  ctx.fillRect(529, 43, 10, 10);
-
-  return offscreen;
 }
 
 function createLowCrownWorldCanvas(): HTMLCanvasElement | null {
@@ -268,19 +191,6 @@ function createLowCrownWorldCanvas(): HTMLCanvasElement | null {
   }
   ctx.imageSmoothingEnabled = false;
 
-  const spires: ReadonlyArray<readonly [number, number, number]> = [
-    [0, 56, 212], [56, 52, 188], [108, 52, 224], [160, 56, 220],
-    [216, 48, 196], [264, 68, 234], [332, 52, 212], [384, 72, 184],
-    [456, 92, 170], [548, 60, 206], [608, 84, 224], [692, 58, 198],
-    [750, 50, 214], [800, 64, 192], [864, 48, 222], [912, 48, 204],
-  ];
-  for (const [rx, rw, ry] of spires) {
-    ctx.fillStyle = LOW_CROWN_PALETTE.skyMid1;
-    ctx.fillRect(rx, ry, rw, FLOOR_TOP_Y - ry);
-    ctx.fillStyle = LOW_CROWN_PALETTE.regimeMetal;
-    ctx.fillRect(rx + 2, ry + 2, Math.max(4, rw - 6), 2);
-  }
-
   drawRegimeCheckpointPillar(ctx, 114, 226, 28, FLOOR_TOP_Y - 226);
   drawRegimeCheckpointPillar(ctx, 302, 218, 28, FLOOR_TOP_Y - 218);
   drawRegimeCheckpointPillar(ctx, 818, 222, 28, FLOOR_TOP_Y - 222);
@@ -293,6 +203,8 @@ function createLowCrownWorldCanvas(): HTMLCanvasElement | null {
   ctx.fillRect(631, 231, 24, FLOOR_TOP_Y - 231);
   ctx.fillStyle = LOW_CROWN_PALETTE.ancientStone;
   ctx.fillRect(631, 231, 24, 2);
+  ctx.fillStyle = LOW_CROWN_PALETTE.ancientAccent;
+  ctx.fillRect(635, 242, 16, 2);
 
   drawLanternPost(ctx, 192, FLOOR_TOP_Y);
   drawLanternPost(ctx, 400, FLOOR_TOP_Y);
@@ -313,8 +225,8 @@ function createLowCrownWorldCanvas(): HTMLCanvasElement | null {
 export class PixelCanvas {
   private canvas: HTMLCanvasElement | null = null;
   private ctx: CanvasRenderingContext2D | null = null;
-  private skyCanvas: HTMLCanvasElement | null = null;
   private worldCanvas: HTMLCanvasElement | null = null;
+  private readonly parallaxRenderer: ParallaxRenderer;
   private activeCamera: Camera | null = null;
   private lastDrawState: CameraDrawState = {
     x: DEFAULT_CENTER_DRAW_X,
@@ -332,6 +244,7 @@ export class PixelCanvas {
   );
 
   constructor(canvas?: HTMLCanvasElement | null) {
+    this.parallaxRenderer = new ParallaxRenderer();
     if (canvas) {
       this.attachCanvas(canvas);
     }
@@ -350,9 +263,7 @@ export class PixelCanvas {
     if (this.ctx) {
       this.ctx.imageSmoothingEnabled = false;
     }
-    if (!this.skyCanvas) {
-      this.skyCanvas = createLowCrownSkyCanvas();
-    }
+    this.parallaxRenderer.ensureBaked();
     if (!this.worldCanvas) {
       this.worldCanvas = createLowCrownWorldCanvas();
     }
@@ -361,6 +272,16 @@ export class PixelCanvas {
   public detachCanvas(): void {
     this.canvas = null;
     this.ctx = null;
+  }
+
+  public getParallaxRenderer(): ParallaxRenderer {
+    return this.parallaxRenderer;
+  }
+
+  public getParallaxOffsets(
+    camera?: Camera | CameraSnapshot | null,
+  ): ParallaxLayerOffsets {
+    return this.parallaxRenderer.getLayerOffsets(camera ?? this.activeCamera);
   }
 
   public setCamera(camera: Camera | null): void {
@@ -491,16 +412,12 @@ export class PixelCanvas {
       return;
     }
     ctx.imageSmoothingEnabled = false;
+    const resolvedDrawState = this.resolveCameraDrawState(camera);
 
-    if (this.skyCanvas) {
-      ctx.drawImage(this.skyCanvas, 0, 0);
-    } else {
-      ctx.fillStyle = LOW_CROWN_PALETTE.skyTop;
-      ctx.fillRect(0, 0, VIRTUAL_WIDTH, FLOOR_TOP_Y);
-      ctx.fillStyle = LOW_CROWN_PALETTE.terrainShadow;
-      ctx.fillRect(0, FLOOR_TOP_Y, VIRTUAL_WIDTH, VIRTUAL_HEIGHT - FLOOR_TOP_Y);
-    }
+    // Layers 0-3 (0.05x, 0.15x, 0.35x, 0.65x) aerial-perspective parallax vistas
+    this.parallaxRenderer.renderBackdropLayers(ctx, resolvedDrawState, elapsedSec);
 
+    // Layer 4 (1.0x) gameplay foreground & entities
     this.withCameraTransform((worldCtx) => {
       if (this.worldCanvas) {
         worldCtx.drawImage(this.worldCanvas, 0, 0);

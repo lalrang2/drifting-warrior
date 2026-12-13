@@ -65,6 +65,27 @@ export type {
   QaWorldBounds,
 } from './core/QaBridge';
 export {
+  LOW_CROWN_PARALLAX_PALETTE,
+  PARALLAX_LAYER_SPECS,
+  PARALLAX_SCROLL_FACTORS,
+  ParallaxRenderer,
+  computeParallaxOffset,
+  computeWrappedOffset,
+  createParallaxRenderer,
+  hexToRgb,
+  mixHexColors,
+  rgbToHex,
+} from './render/ParallaxRenderer';
+export type {
+  ParallaxCameraInput,
+  ParallaxLayerId,
+  ParallaxLayerOffsets,
+  ParallaxLayerSpec,
+  ParallaxOffset,
+  ParallaxPaletteConfig,
+  ParallaxRendererOptions,
+} from './render/ParallaxRenderer';
+export {
   LOW_CROWN_PALETTE,
   LOW_CROWN_WORLD_HEIGHT,
   LOW_CROWN_WORLD_WIDTH,
