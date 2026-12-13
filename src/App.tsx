@@ -2,8 +2,12 @@ import { useEffect, useRef, useState } from 'react';
 import type { CSSProperties } from 'react';
 import type { ActiveMode, RegionId } from './data/schemas';
 import {
+  LOW_CROWN_WORLD_HEIGHT,
+  LOW_CROWN_WORLD_WIDTH,
   PixelCanvas,
   computeIntegerCanvasMetrics,
+  createBoundsFromSize,
+  createCamera,
   createGameLoop,
   engineEventBus,
   engineQaBridge,
@@ -84,6 +88,20 @@ export function App() {
     const activeMode: ActiveMode = 'Story';
     const regionId: RegionId = 0;
 
+    const worldBounds = createBoundsFromSize(
+      LOW_CROWN_WORLD_WIDTH,
+      LOW_CROWN_WORLD_HEIGHT,
+    );
+    const camera = createCamera({
+      viewportWidth: VIRTUAL_WIDTH,
+      viewportHeight: VIRTUAL_HEIGHT,
+      worldBounds,
+    });
+    const anchorCenterX = LOW_CROWN_WORLD_WIDTH * 0.5;
+    const anchorCenterY = LOW_CROWN_WORLD_HEIGHT * 0.5;
+    camera.snapTo({ x: anchorCenterX, y: anchorCenterY, vx: 0, vy: 0 });
+    pixelCanvas.setCamera(camera);
+
     let latestMetrics = pixelCanvas.resizeToViewport(
       window.innerWidth,
       window.innerHeight,
@@ -104,11 +122,19 @@ export function App() {
     };
 
     const gameLoop = createGameLoop({
-      onUpdate: () => {},
+      onUpdate: (dt) => {
+        const t = gameLoop.getElapsedSec();
+        const panFreq = 0.45;
+        const panAmp = 88;
+        const targetX = anchorCenterX + Math.sin(t * panFreq) * panAmp;
+        const targetVx = Math.cos(t * panFreq) * panAmp * panFreq;
+        camera.update({ x: targetX, y: anchorCenterY, vx: targetVx, vy: 0 }, dt);
+      },
       onRender: () => {
         pixelCanvas.renderBaselineScene(
           gameLoop.getTickCount(),
           gameLoop.getElapsedSec(),
+          camera,
         );
       },
     });
@@ -122,6 +148,15 @@ export function App() {
       getCanvasSize: () => pixelCanvas.getVirtualSize(),
       getPixelScale: () => latestMetrics.integerScale,
       getImageSmoothingEnabled: () => pixelCanvas.isImageSmoothingEnabled(),
+      getCamera: () => camera.getSnapshot(),
+      getWorldBounds: () => ({
+        width: worldBounds.maxX - worldBounds.minX,
+        height: worldBounds.maxY - worldBounds.minY,
+        minX: worldBounds.minX,
+        minY: worldBounds.minY,
+        maxX: worldBounds.maxX,
+        maxY: worldBounds.maxY,
+      }),
     });
     engineQaBridge.attachToWindow();
 
@@ -142,16 +177,17 @@ export function App() {
       syncReactHud(gameLoop);
     }, 250);
 
-    pixelCanvas.renderBaselineScene(0, 0);
+    pixelCanvas.renderBaselineScene(0, 0, camera);
     syncReactHud(gameLoop);
     gameLoop.start();
 
     return () => {
-      window.clearInterval(hudTimer);
+      window.clearInterval(hudTimer); 
       unsubPause();
       window.removeEventListener('resize', handleResize);
       unregisterQa();
       gameLoop.destroy();
+      pixelCanvas.setCamera(null);
       pixelCanvas.detachCanvas();
     };
   }, []);

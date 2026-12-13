@@ -1,5 +1,9 @@
 import type { UserSettings } from '../../data/schemas';
 import { TILE_SIZE, VIRTUAL_HEIGHT, VIRTUAL_WIDTH } from '../../ui/theme';
+import type { Camera, CameraSnapshot } from '../core/Camera';
+
+export const LOW_CROWN_WORLD_WIDTH = 60 * TILE_SIZE;
+export const LOW_CROWN_WORLD_HEIGHT = VIRTUAL_HEIGHT;
 
 export const LOW_CROWN_PALETTE = {
   deepIndigo: '#14182B',
@@ -28,6 +32,16 @@ export interface CanvasDisplayMetrics {
   fittedScale: number;
 }
 
+export interface CameraDrawState {
+  x: number;
+  y: number;
+  drawX: number;
+  drawY: number;
+  zoom: number;
+  centerX: number;
+  centerY: number;
+}
+
 const SKY_BAND_HEX = [
   LOW_CROWN_PALETTE.skyTop,
   LOW_CROWN_PALETTE.skyMid1,
@@ -42,6 +56,19 @@ const BAYER_2X2: readonly [readonly [number, number], readonly [number, number]]
 ];
 
 const FLOOR_TOP_Y = 19 * TILE_SIZE;
+const DEFAULT_CENTER_DRAW_X = (LOW_CROWN_WORLD_WIDTH - VIRTUAL_WIDTH) / 2;
+
+export function snapPixelCoord(value: number): number {
+  if (!Number.isFinite(value)) {
+    return 0;
+  }
+  const rounded = Math.round(value);
+  return rounded === 0 ? 0 : rounded;
+}
+
+function isCameraInstance(value: Camera | CameraSnapshot): value is Camera {
+  return typeof (value as Camera).getSnapshot === 'function';
+}
 
 function hexToRgb(hex: string): [number, number, number] {
   const clean = hex.startsWith('#') ? hex.slice(1) : hex;
@@ -122,7 +149,7 @@ function drawStoneTile(
   const seamOffset = isTopRow ? 8 : (tileCol % 2 === 0 ? 4 : 11);
   ctx.fillRect(px + seamOffset, py + 4, 1, TILE_SIZE - 5);
 
-  if (isTopRow && tileCol >= 17 && tileCol <= 22) {
+  if (isTopRow && tileCol >= 27 && tileCol <= 32) {
     ctx.fillStyle = LOW_CROWN_PALETTE.ancientAccent;
     ctx.fillRect(px + 2, py + 7, TILE_SIZE - 4, 2);
   }
@@ -144,7 +171,29 @@ function drawLanternPost(ctx: CanvasRenderingContext2D, baseX: number, floorY: n
   ctx.fillRect(baseX - 2, floorY - 35, 5, 5);
 }
 
-function createLowCrownBackdrop(): HTMLCanvasElement | null {
+function drawRegimeCheckpointPillar(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  width: number,
+  height: number,
+): void {
+  ctx.fillStyle = LOW_CROWN_PALETTE.outlineIndigo;
+  ctx.fillRect(x, y, width, height);
+  ctx.fillStyle = LOW_CROWN_PALETTE.terrainShadow;
+  ctx.fillRect(x + 1, y + 1, width - 2, height - 1);
+  ctx.fillStyle = LOW_CROWN_PALETTE.terrainMid;
+  ctx.fillRect(x + 3, y + 3, width - 10, height - 3);
+  ctx.fillStyle = LOW_CROWN_PALETTE.regimeMetal;
+  ctx.fillRect(x + 2, y + 18, width - 4, 18);
+  ctx.fillStyle = LOW_CROWN_PALETTE.outlineIndigo;
+  ctx.fillRect(x + 4, y + 20, 2, 2);
+  ctx.fillRect(x + width - 6, y + 20, 2, 2);
+  ctx.fillRect(x + 4, y + 32, 2, 2);
+  ctx.fillRect(x + width - 6, y + 32, 2, 2);
+}
+
+function createLowCrownSkyCanvas(): HTMLCanvasElement | null {
   if (typeof document === 'undefined') {
     return null;
   }
@@ -183,6 +232,9 @@ function createLowCrownBackdrop(): HTMLCanvasElement | null {
   }
   ctx.putImageData(skyImage, 0, 0);
 
+  ctx.fillStyle = LOW_CROWN_PALETTE.terrainShadow;
+  ctx.fillRect(0, FLOOR_TOP_Y, VIRTUAL_WIDTH, VIRTUAL_HEIGHT - FLOOR_TOP_Y);
+
   const starPositions: ReadonlyArray<readonly [number, number]> = [
     [54, 34], [118, 22], [186, 48], [262, 28], [344, 42],
     [422, 19], [496, 52], [588, 30], [88, 74], [308, 66],
@@ -200,10 +252,27 @@ function createLowCrownBackdrop(): HTMLCanvasElement | null {
   ctx.fillStyle = LOW_CROWN_PALETTE.skyMid1;
   ctx.fillRect(529, 43, 10, 10);
 
+  return offscreen;
+}
+
+function createLowCrownWorldCanvas(): HTMLCanvasElement | null {
+  if (typeof document === 'undefined') {
+    return null;
+  }
+  const offscreen = document.createElement('canvas');
+  offscreen.width = LOW_CROWN_WORLD_WIDTH;
+  offscreen.height = LOW_CROWN_WORLD_HEIGHT;
+  const ctx = offscreen.getContext('2d');
+  if (!ctx) {
+    return null;
+  }
+  ctx.imageSmoothingEnabled = false;
+
   const spires: ReadonlyArray<readonly [number, number, number]> = [
-    [0, 56, 220], [56, 48, 196], [104, 68, 234], [172, 52, 212],
-    [224, 72, 184], [296, 92, 170], [388, 60, 206], [448, 84, 224],
-    [532, 58, 198], [590, 50, 214],
+    [0, 56, 212], [56, 52, 188], [108, 52, 224], [160, 56, 220],
+    [216, 48, 196], [264, 68, 234], [332, 52, 212], [384, 72, 184],
+    [456, 92, 170], [548, 60, 206], [608, 84, 224], [692, 58, 198],
+    [750, 50, 214], [800, 64, 192], [864, 48, 222], [912, 48, 204],
   ];
   for (const [rx, rw, ry] of spires) {
     ctx.fillStyle = LOW_CROWN_PALETTE.skyMid1;
@@ -212,34 +281,26 @@ function createLowCrownBackdrop(): HTMLCanvasElement | null {
     ctx.fillRect(rx + 2, ry + 2, Math.max(4, rw - 6), 2);
   }
 
-  ctx.fillStyle = LOW_CROWN_PALETTE.outlineIndigo;
-  ctx.fillRect(142, 218, 28, 86);
-  ctx.fillStyle = LOW_CROWN_PALETTE.terrainShadow;
-  ctx.fillRect(143, 219, 26, 85);
-  ctx.fillStyle = LOW_CROWN_PALETTE.terrainMid;
-  ctx.fillRect(145, 221, 18, 83);
-  ctx.fillStyle = LOW_CROWN_PALETTE.regimeMetal;
-  ctx.fillRect(144, 236, 24, 18);
-  ctx.fillStyle = LOW_CROWN_PALETTE.outlineIndigo;
-  ctx.fillRect(146, 238, 2, 2);
-  ctx.fillRect(164, 238, 2, 2);
-  ctx.fillRect(146, 250, 2, 2);
-  ctx.fillRect(164, 250, 2, 2);
+  drawRegimeCheckpointPillar(ctx, 114, 226, 28, FLOOR_TOP_Y - 226);
+  drawRegimeCheckpointPillar(ctx, 302, 218, 28, FLOOR_TOP_Y - 218);
+  drawRegimeCheckpointPillar(ctx, 818, 222, 28, FLOOR_TOP_Y - 222);
 
   ctx.fillStyle = LOW_CROWN_PALETTE.outlineIndigo;
-  ctx.fillRect(468, 228, 34, 76);
+  ctx.fillRect(628, 228, 34, FLOOR_TOP_Y - 228);
   ctx.fillStyle = LOW_CROWN_PALETTE.terrainShadow;
-  ctx.fillRect(469, 229, 32, 75);
+  ctx.fillRect(629, 229, 32, FLOOR_TOP_Y - 229);
   ctx.fillStyle = LOW_CROWN_PALETTE.terrainMid;
-  ctx.fillRect(471, 231, 24, 73);
+  ctx.fillRect(631, 231, 24, FLOOR_TOP_Y - 231);
   ctx.fillStyle = LOW_CROWN_PALETTE.ancientStone;
-  ctx.fillRect(471, 231, 24, 2);
+  ctx.fillRect(631, 231, 24, 2);
 
-  drawLanternPost(ctx, 240, FLOOR_TOP_Y);
+  drawLanternPost(ctx, 192, FLOOR_TOP_Y);
   drawLanternPost(ctx, 400, FLOOR_TOP_Y);
+  drawLanternPost(ctx, 560, FLOOR_TOP_Y);
+  drawLanternPost(ctx, 768, FLOOR_TOP_Y);
 
-  const cols = VIRTUAL_WIDTH / TILE_SIZE;
-  for (let rowY = FLOOR_TOP_Y; rowY < VIRTUAL_HEIGHT; rowY += TILE_SIZE) {
+  const cols = LOW_CROWN_WORLD_WIDTH / TILE_SIZE;
+  for (let rowY = FLOOR_TOP_Y; rowY < LOW_CROWN_WORLD_HEIGHT; rowY += TILE_SIZE) {
     const isTopRow = rowY === FLOOR_TOP_Y;
     for (let col = 0; col < cols; col += 1) {
       drawStoneTile(ctx, col * TILE_SIZE, rowY, isTopRow, col);
@@ -252,7 +313,18 @@ function createLowCrownBackdrop(): HTMLCanvasElement | null {
 export class PixelCanvas {
   private canvas: HTMLCanvasElement | null = null;
   private ctx: CanvasRenderingContext2D | null = null;
-  private backdropCanvas: HTMLCanvasElement | null = null;
+  private skyCanvas: HTMLCanvasElement | null = null;
+  private worldCanvas: HTMLCanvasElement | null = null;
+  private activeCamera: Camera | null = null;
+  private lastDrawState: CameraDrawState = {
+    x: DEFAULT_CENTER_DRAW_X,
+    y: 0,
+    drawX: DEFAULT_CENTER_DRAW_X,
+    drawY: 0,
+    zoom: 1,
+    centerX: LOW_CROWN_WORLD_WIDTH * 0.5,
+    centerY: VIRTUAL_HEIGHT * 0.5,
+  };
   private metrics: CanvasDisplayMetrics = computeIntegerCanvasMetrics(
     VIRTUAL_WIDTH,
     VIRTUAL_HEIGHT,
@@ -278,14 +350,80 @@ export class PixelCanvas {
     if (this.ctx) {
       this.ctx.imageSmoothingEnabled = false;
     }
-    if (!this.backdropCanvas) {
-      this.backdropCanvas = createLowCrownBackdrop();
+    if (!this.skyCanvas) {
+      this.skyCanvas = createLowCrownSkyCanvas();
+    }
+    if (!this.worldCanvas) {
+      this.worldCanvas = createLowCrownWorldCanvas();
     }
   }
 
   public detachCanvas(): void {
     this.canvas = null;
     this.ctx = null;
+  }
+
+  public setCamera(camera: Camera | null): void {
+    this.activeCamera = camera;
+    if (camera) {
+      this.lastDrawState = this.resolveCameraDrawState(camera);
+    }
+  }
+
+  public getCamera(): Camera | null {
+    return this.activeCamera;
+  }
+
+  public getLastDrawState(): CameraDrawState {
+    return { ...this.lastDrawState };
+  }
+
+  public resolveCameraDrawState(camera?: Camera | CameraSnapshot | null): CameraDrawState {
+    const source = camera ?? this.activeCamera;
+    if (!source) {
+      return {
+        x: DEFAULT_CENTER_DRAW_X,
+        y: 0,
+        drawX: DEFAULT_CENTER_DRAW_X,
+        drawY: 0,
+        zoom: 1,
+        centerX: LOW_CROWN_WORLD_WIDTH * 0.5,
+        centerY: VIRTUAL_HEIGHT * 0.5,
+      };
+    }
+    const snap = isCameraInstance(source) ? source.getSnapshot() : source;
+    const rawX = Number.isFinite(snap.x) ? snap.x : 0;
+    const rawY = Number.isFinite(snap.y) ? snap.y : 0;
+    const zoom = Number.isFinite(snap.zoom) && snap.zoom > 0 ? snap.zoom : 1;
+    return {
+      x: rawX,
+      y: rawY,
+      drawX: snapPixelCoord(rawX),
+      drawY: snapPixelCoord(rawY),
+      zoom,
+      centerX: Number.isFinite(snap.centerX) ? snap.centerX : VIRTUAL_WIDTH * 0.5,
+      centerY: Number.isFinite(snap.centerY) ? snap.centerY : VIRTUAL_HEIGHT * 0.5,
+    };
+  }
+
+  public withCameraTransform(
+    drawFn: (ctx: CanvasRenderingContext2D, drawState: CameraDrawState) => void,
+    camera?: Camera | CameraSnapshot | null,
+  ): void {
+    const ctx = this.ctx;
+    if (!ctx) {
+      return;
+    }
+    const drawState = this.resolveCameraDrawState(camera);
+    this.lastDrawState = drawState;
+    ctx.save();
+    ctx.imageSmoothingEnabled = false;
+    if (drawState.zoom !== 1) {
+      ctx.scale(drawState.zoom, drawState.zoom);
+    }
+    ctx.translate(-drawState.drawX, -drawState.drawY);
+    drawFn(ctx, drawState);
+    ctx.restore();
   }
 
   public getCanvas(): HTMLCanvasElement | null {
@@ -343,47 +481,69 @@ export class PixelCanvas {
     return ctx;
   }
 
-  public renderBaselineScene(tickCount: number, elapsedSec: number): void {
+  public renderBaselineScene(
+    tickCount: number,
+    elapsedSec: number,
+    camera?: Camera | CameraSnapshot | null,
+  ): void {
     const ctx = this.ctx;
     if (!ctx) {
       return;
     }
     ctx.imageSmoothingEnabled = false;
 
-    if (this.backdropCanvas) {
-      ctx.drawImage(this.backdropCanvas, 0, 0);
+    if (this.skyCanvas) {
+      ctx.drawImage(this.skyCanvas, 0, 0);
     } else {
       ctx.fillStyle = LOW_CROWN_PALETTE.skyTop;
       ctx.fillRect(0, 0, VIRTUAL_WIDTH, FLOOR_TOP_Y);
-      ctx.fillStyle = LOW_CROWN_PALETTE.terrainMid;
+      ctx.fillStyle = LOW_CROWN_PALETTE.terrainShadow;
       ctx.fillRect(0, FLOOR_TOP_Y, VIRTUAL_WIDTH, VIRTUAL_HEIGHT - FLOOR_TOP_Y);
     }
 
-    const glowAlpha = 0.22 + 0.08 * Math.sin(elapsedSec * 2.4);
-    ctx.save();
-    ctx.globalAlpha = glowAlpha;
-    ctx.fillStyle = LOW_CROWN_PALETTE.ambientGlow;
-    ctx.fillRect(232, FLOOR_TOP_Y - 41, 17, 17);
-    ctx.fillRect(392, FLOOR_TOP_Y - 41, 17, 17);
-    ctx.restore();
+    this.withCameraTransform((worldCtx) => {
+      if (this.worldCanvas) {
+        worldCtx.drawImage(this.worldCanvas, 0, 0);
+      } else {
+        worldCtx.fillStyle = LOW_CROWN_PALETTE.terrainMid;
+        worldCtx.fillRect(0, FLOOR_TOP_Y, LOW_CROWN_WORLD_WIDTH, VIRTUAL_HEIGHT - FLOOR_TOP_Y);
+      }
 
-    const runePulse = 0.45 + 0.35 * Math.sin(elapsedSec * 1.8);
-    ctx.save();
-    ctx.globalAlpha = runePulse;
-    ctx.fillStyle = LOW_CROWN_PALETTE.ancientAccent;
-    ctx.fillRect(280, FLOOR_TOP_Y + 7, 80, 2);
-    ctx.restore();
+      worldCtx.fillStyle = LOW_CROWN_PALETTE.terrainShadow;
+      worldCtx.fillRect(0, LOW_CROWN_WORLD_HEIGHT, LOW_CROWN_WORLD_WIDTH, 96);
 
-    if ((tickCount % 90) < 20) {
-      ctx.fillStyle = LOW_CROWN_PALETTE.regimeHazard;
-      ctx.fillRect(154, 245, 4, 2);
-    }
+      const glowAlpha = 0.22 + 0.08 * Math.sin(elapsedSec * 2.4);
+      worldCtx.save();
+      worldCtx.globalAlpha = glowAlpha;
+      worldCtx.fillStyle = LOW_CROWN_PALETTE.ambientGlow;
+      worldCtx.fillRect(184, FLOOR_TOP_Y - 41, 17, 17);
+      worldCtx.fillRect(392, FLOOR_TOP_Y - 41, 17, 17);
+      worldCtx.fillRect(552, FLOOR_TOP_Y - 41, 17, 17);
+      worldCtx.fillRect(760, FLOOR_TOP_Y - 41, 17, 17);
+      worldCtx.restore();
 
-    ctx.fillStyle = LOW_CROWN_PALETTE.ambientGlow;
-    for (let i = 0; i < 10; i += 1) {
-      const mx = Math.round(((i * 67 + elapsedSec * (9 + (i % 4) * 3)) % (VIRTUAL_WIDTH - 16)) + 8);
-      const my = Math.round(140 + ((i * 29) % 140) + Math.sin(elapsedSec * 1.4 + i) * 5);
-      ctx.fillRect(mx, my, i % 3 === 0 ? 2 : 1, 1);
-    }
+      const runePulse = 0.45 + 0.35 * Math.sin(elapsedSec * 1.8);
+      worldCtx.save();
+      worldCtx.globalAlpha = runePulse;
+      worldCtx.fillStyle = LOW_CROWN_PALETTE.ancientAccent;
+      worldCtx.fillRect(440, FLOOR_TOP_Y + 7, 80, 2);
+      worldCtx.restore();
+
+      if ((tickCount % 90) < 20) {
+        worldCtx.fillStyle = LOW_CROWN_PALETTE.regimeHazard;
+        worldCtx.fillRect(126, 253, 4, 2);
+        worldCtx.fillRect(314, 245, 4, 2);
+        worldCtx.fillRect(830, 249, 4, 2);
+      }
+
+      worldCtx.fillStyle = LOW_CROWN_PALETTE.ambientGlow;
+      for (let i = 0; i < 14; i += 1) {
+        const mx = snapPixelCoord(
+          ((i * 67 + elapsedSec * (9 + (i % 4) * 3)) % (LOW_CROWN_WORLD_WIDTH - 16)) + 8,
+        );
+        const my = snapPixelCoord(140 + ((i * 29) % 140) + Math.sin(elapsedSec * 1.4 + i) * 5);
+        worldCtx.fillRect(mx, my, i % 3 === 0 ? 2 : 1, 1);
+      }
+    }, camera);
   }
 }

@@ -15,6 +15,16 @@ export interface QaWorldBounds {
   maxY?: number;
 }
 
+export interface QaCameraSnapshot {
+  x: number;
+  y: number;
+  drawX: number;
+  drawY: number;
+  centerX: number;
+  centerY: number;
+  zoom: number;
+}
+
 export interface QaPlayerSnapshot {
   x: number;
   y: number;
@@ -45,6 +55,7 @@ export interface QaSnapshot {
   canvasHeight: number;
   pixelScale: number;
   imageSmoothingEnabled: boolean;
+  camera?: QaCameraSnapshot;
   player?: QaPlayerSnapshot;
   hat?: QaHatSnapshot;
   worldBounds?: QaWorldBounds;
@@ -59,6 +70,7 @@ export interface QaSnapshotSource {
   getCanvasSize: () => { width: number; height: number };
   getPixelScale: () => number;
   getImageSmoothingEnabled: () => boolean;
+  getCamera?: () => QaCameraSnapshot | undefined;
   getPlayer?: () => QaPlayerSnapshot | undefined;
   getHat?: () => QaHatSnapshot | undefined;
   getWorldBounds?: () => QaWorldBounds | undefined;
@@ -76,6 +88,28 @@ declare global {
 
 function sanitizeFinite(value: number, fallback = 0): number {
   return Number.isFinite(value) ? value : fallback;
+}
+
+function snapInteger(value: number): number {
+  const rounded = Math.round(sanitizeFinite(value));
+  return rounded === 0 ? 0 : rounded;
+}
+
+function cloneCameraSnapshot(
+  camera: QaCameraSnapshot | undefined,
+): QaCameraSnapshot | undefined {
+  if (!camera) {
+    return undefined;
+  }
+  return Object.freeze({
+    x: sanitizeFinite(camera.x),
+    y: sanitizeFinite(camera.y),
+    drawX: snapInteger(camera.drawX),
+    drawY: snapInteger(camera.drawY),
+    centerX: sanitizeFinite(camera.centerX),
+    centerY: sanitizeFinite(camera.centerY),
+    zoom: sanitizeFinite(camera.zoom, 1),
+  });
 }
 
 function clonePlayerSnapshot(
@@ -167,6 +201,7 @@ export class QaBridge {
       width: VIRTUAL_WIDTH,
       height: VIRTUAL_HEIGHT,
     };
+    const camera = cloneCameraSnapshot(src?.getCamera?.());
     const player = clonePlayerSnapshot(src?.getPlayer?.());
     const hat = cloneHatSnapshot(src?.getHat?.());
     const worldBounds = cloneWorldBounds(src?.getWorldBounds?.());
@@ -183,6 +218,9 @@ export class QaBridge {
       imageSmoothingEnabled: Boolean(src?.getImageSmoothingEnabled() ?? false),
     };
 
+    if (camera !== undefined) {
+      snapshot.camera = camera;
+    }
     if (player !== undefined) {
       snapshot.player = player;
     }

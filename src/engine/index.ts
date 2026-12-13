@@ -1,4 +1,30 @@
 export {
+  CAMERA_ARENA_BLEND_SEC,
+  CAMERA_DEADZONE_HEIGHT,
+  CAMERA_DEADZONE_WIDTH,
+  CAMERA_DEFAULT_ZOOM,
+  CAMERA_FOLLOW_DAMPING,
+  CAMERA_LOOKAHEAD_FACTOR_X,
+  CAMERA_LOOKAHEAD_FACTOR_Y,
+  CAMERA_LOOKAHEAD_MAX_X,
+  CAMERA_LOOKAHEAD_MAX_Y,
+  CAMERA_LOOKAHEAD_SMOOTH_RATE,
+  CAMERA_MAX_ZOOM,
+  CAMERA_MIN_ZOOM,
+  CAMERA_ZOOM_SMOOTH_RATE,
+  Camera,
+  clampValue,
+  createBoundsFromSize,
+  createCamera,
+  sanitizeNumber,
+} from './core/Camera';
+export type {
+  CameraBounds,
+  CameraOptions,
+  CameraSnapshot,
+  CameraTarget,
+} from './core/Camera';
+export {
   EventBus,
   TypedEventBus,
   createEventBus,
@@ -31,6 +57,7 @@ export {
 } from './core/QaBridge';
 export type {
   DwQaApi,
+  QaCameraSnapshot,
   QaHatSnapshot,
   QaPlayerSnapshot,
   QaSnapshot,
@@ -39,7 +66,13 @@ export type {
 } from './core/QaBridge';
 export {
   LOW_CROWN_PALETTE,
+  LOW_CROWN_WORLD_HEIGHT,
+  LOW_CROWN_WORLD_WIDTH,
   PixelCanvas,
   computeIntegerCanvasMetrics,
+  snapPixelCoord,
 } from './render/PixelCanvas';
-export type { CanvasDisplayMetrics } from './render/PixelCanvas';
+export type {
+  CameraDrawState,
+  CanvasDisplayMetrics,
+} from './render/PixelCanvas';
