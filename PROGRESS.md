@@ -3,7 +3,9 @@
 > **Auto-Builder Rule:** Each milestone is atomically scoped (1–2 compact files) so **2 milestones complete per run on `gemini-4-hydrogen (XHIGH)` in under 50,000 total output tokens** without ever hitting the 65,536-token ceiling. Every milestone passes strict TypeScript, `npm run build`, and the 13-Test Superhuman Playwright QA Suite (`tests/smoke.spec.ts`) before committing.
 
 ## Phase 1 — Core Engine & Hollow-Knight-Grade Game Feel (M001–M020)
-- [ ] M001: Fresh Project Scaffold (Start From 0) — package.json (React 19, Vite 6, TS 5.7, Playwright), flat tsconfig.json, vite.config.ts, index.html, minimal src/main.tsx & src/App.tsx mounting #root.
+- [x] M001: Fresh Project Scaffold (Start From 0) — package.json (React 19, Vite 6, TS 5.7, Playwright), flat tsconfig.json, vite.config.ts, index.html, minimal src/main.tsx & src/App.tsx mounting #root.
+- [ ] M001.2: Create vite.config.ts and index.html with #root and local metadata assets
+- [ ] M001.3: Create minimal src/main.tsx and src/App.tsx mounting #root
 - [ ] M002: Core Folders & Typed EventBus — Create src/engine/core/EventBus.ts (typed pub/sub bus) and baseline modular directories (src/engine/, src/ui/, src/data/, src/state/).
 - [ ] M003: Fixed-Timestep GameLoop — Pure TypeScript src/engine/core/GameLoop.ts running on requestAnimationFrame with dt=1/60, clamped max frame delta 0.05s, pause/resume, live FPS and tickCount.
 - [ ] M004: Crisp Pixel Canvas Shell & QA Bridge — 640x360 integer-scaled HTML5 canvas (image-rendering: pixelated, imageSmoothingEnabled=false), thin React shell, and window.__DW_QA__.getSnapshot().
