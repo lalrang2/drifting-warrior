@@ -51,6 +51,37 @@ export type {
   RenderCallback,
 } from './core/GameLoop';
 export {
+  DEFAULT_KEYBINDS,
+  HOTBAR_ACTIONS,
+  INPUT_ACTIONS,
+  KEYBIND_STORAGE_KEY,
+  PREVENT_DEFAULT_TOKENS,
+  buildTokenActionLookup,
+  cloneDefaultKeybinds,
+  isPreventDefaultToken,
+  loadSavedKeybinds,
+  rebindActionToken,
+  resolveKeyToken,
+  resolveMouseButtonToken,
+  sanitizeKeybindMap,
+  saveKeybinds,
+} from './core/InputBindings';
+export type {
+  InputAction,
+  InputToken,
+  KeybindMap,
+  MouseButtonToken,
+} from './core/InputBindings';
+export {
+  InputManager,
+  createInputManager,
+} from './core/InputManager';
+export type {
+  InputManagerOptions,
+  InputSnapshot,
+  PointerCoordinates,
+} from './core/InputManager';
+export {
   QaBridge,
   attachQaBridge,
   engineQaBridge,

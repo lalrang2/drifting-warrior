@@ -9,6 +9,7 @@ import {
   createBoundsFromSize,
   createCamera,
   createGameLoop,
+  createInputManager,
   engineEventBus,
   engineQaBridge,
 } from './engine';
@@ -85,6 +86,11 @@ export function App() {
     }
 
     const pixelCanvas = new PixelCanvas(canvasEl);
+    const inputManager = createInputManager({
+      canvas: canvasEl,
+      virtualWidth: VIRTUAL_WIDTH,
+      virtualHeight: VIRTUAL_HEIGHT,
+    });
     const activeMode: ActiveMode = 'Story';
     const regionId: RegionId = 0;
 
@@ -129,6 +135,7 @@ export function App() {
         const targetX = anchorCenterX + Math.sin(t * panFreq) * panAmp;
         const targetVx = Math.cos(t * panFreq) * panAmp * panFreq;
         camera.update({ x: targetX, y: anchorCenterY, vx: targetVx, vy: 0 }, dt);
+        inputManager.endStep();
       },
       onRender: () => {
         pixelCanvas.renderBaselineScene(
@@ -182,11 +189,12 @@ export function App() {
     gameLoop.start();
 
     return () => {
-      window.clearInterval(hudTimer); 
+      window.clearInterval(hudTimer);
       unsubPause();
       window.removeEventListener('resize', handleResize);
       unregisterQa();
       gameLoop.destroy();
+      inputManager.destroy();
       pixelCanvas.setCamera(null);
       pixelCanvas.detachCanvas();
     };
