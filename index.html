@@ -2,8 +2,34 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <title>Drifting Warrior: Race Against Time and Greed</title>
+    <meta
+      name="description"
+      content="Explore a 2D pixel-art world on thrusters, master ancient knowledge, uncover seven forgotten fragments, and race against time and greed."
+    />
+    <meta name="theme-color" content="#14182B" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="Drifting Warrior" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="icon" type="image/png" sizes="192x192" href="/icon-192.png" />
+    <link rel="icon" type="image/png" sizes="512x512" href="/icon-512.png" />
+    <link rel="apple-touch-icon" sizes="192x192" href="/icon-192.png" />
+    <meta property="og:type" content="website" />
+    <meta property="og:title" content="Drifting Warrior: Race Against Time and Greed" />
+    <meta
+      property="og:description"
+      content="Explore a 2D pixel-art world on thrusters, master ancient knowledge, uncover seven forgotten fragments, and race against time and greed."
+    />
+    <meta property="og:image" content="/og-card.png" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="Drifting Warrior: Race Against Time and Greed" />
+    <meta
+      name="twitter:description"
+      content="Explore a 2D pixel-art world on thrusters, master ancient knowledge, uncover seven forgotten fragments, and race against time and greed."
+    />
+    <meta name="twitter:image" content="/og-card.png" />
     <style>
       html,
       body,
@@ -12,9 +38,14 @@
         padding: 0;
         width: 100%;
         height: 100%;
-        background-color: #14182b;
-        color: #f6e7cb;
+        background-color: #14182B;
+        color: #F6E7CB;
         font-family: monospace;
+        overscroll-behavior: none;
+      }
+
+      canvas {
+        image-rendering: pixelated;
       }
     </style>
   </head>

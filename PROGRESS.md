@@ -4,7 +4,7 @@
 
 ## Phase 1 — Core Engine & Hollow-Knight-Grade Game Feel (M001–M020)
 - [x] M001: Fresh Project Scaffold (Start From 0) — package.json (React 19, Vite 6, TS 5.7, Playwright), flat tsconfig.json, vite.config.ts, index.html, minimal src/main.tsx & src/App.tsx mounting #root.
-- [ ] M001.2: Create vite.config.ts and index.html with #root and local metadata assets
+- [x] M001.2: Create vite.config.ts and index.html with #root and local metadata assets
 - [ ] M001.3: Create minimal src/main.tsx and src/App.tsx mounting #root
 - [ ] M002: Core Folders & Typed EventBus — Create src/engine/core/EventBus.ts (typed pub/sub bus) and baseline modular directories (src/engine/, src/ui/, src/data/, src/state/).
 - [ ] M003: Fixed-Timestep GameLoop — Pure TypeScript src/engine/core/GameLoop.ts running on requestAnimationFrame with dt=1/60, clamped max frame delta 0.05s, pause/resume, live FPS and tickCount.
