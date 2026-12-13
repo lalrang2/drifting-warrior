@@ -1,0 +1,13 @@
+services:
+  - type: web
+    name: drifting-warrior-pvp-server
+    runtime: node
+    plan: free
+    rootDir: server
+    buildCommand: npm install --include=dev && npm run build
+    startCommand: npm start
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: PORT
+        value: "10000"

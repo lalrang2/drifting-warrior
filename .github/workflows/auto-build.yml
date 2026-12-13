@@ -1,0 +1,128 @@
+name: Drifting Warrior Cloud Auto-Builder
+run-name: "Auto-Build ${{ github.run_number }} (${{ inputs.primary_model || 'gemini-4-hydrogen' }} / XHIGH x${{ inputs.milestones_per_run || '2' }})"
+
+on:
+  # Triggered hourly at :17 UTC (:47 IST) exclusively by Cloudflare Worker (dw-cron-trigger)
+  # or manually via GitHub Actions -> Run workflow.
+  workflow_dispatch:
+    inputs:
+      primary_model:
+        description: 'Primary Gemini model (hard minimum floor: gemini-4-hydrogen XHIGH)'
+        required: false
+        default: 'gemini-4-hydrogen'
+        type: choice
+        options:
+          - gemini-4-hydrogen
+          - gemini-4-neon
+      milestones_per_run:
+        description: 'Atomic milestones to complete per run (default 2, fits under 50k output tokens)'
+        required: false
+        default: '2'
+        type: choice
+        options:
+          - '1'
+          - '2'
+          - '3'
+      strict_model:
+        description: 'If true, only use primary_model (no fallback even to Hydrogen XHIGH)'
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: write
+
+concurrency:
+  group: drifting-warrior-autobuild
+  cancel-in-progress: false
+
+jobs:
+  autonomous-milestone-build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+
+      - name: Configure Bot Git Identity
+        run: |
+          git config user.name "Drifting Warrior Cloud Bot"
+          git config user.email "bot@users.noreply.github.com"
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v6
+        with:
+          node-version: '22'
+          package-manager-cache: false
+
+      - name: Cache npm dependencies
+        uses: actions/cache@v5
+        with:
+          path: ~/.npm
+          key: ${{ runner.os }}-npm-${{ hashFiles('package-lock.json', 'package.json', 'server/package-lock.json', 'server/package.json') || 'init' }}
+          restore-keys: |
+            ${{ runner.os }}-npm-
+
+      - name: Cache Playwright Chromium browser
+        uses: actions/cache@v5
+        with:
+          path: ~/.cache/ms-playwright
+          key: ${{ runner.os }}-playwright-${{ hashFiles('package-lock.json', 'package.json') || 'init' }}
+          restore-keys: |
+            ${{ runner.os }}-playwright-
+
+      - name: Run Autonomous Gemini Game Engineer (Atomic XHIGH Batch)
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          PRIMARY_MODEL: ${{ inputs.primary_model || 'gemini-4-hydrogen' }}
+          THINKING_LEVEL: XHIGH
+          MILESTONES_PER_RUN: ${{ inputs.milestones_per_run || '2' }}
+          STRICT_MODEL: ${{ inputs.strict_model || 'false' }}
+        run: node scripts/auto-agent.mjs
+
+      - name: Upload Playwright Screenshots & Test Report
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: playtest-snapshot-${{ github.run_number }}
+          path: |
+            test-results/
+            playwright-report/
+            .agent-run-report.md
+          include-hidden-files: true
+          if-no-files-found: ignore
+          retention-days: 7
+
+      - name: Publish Run Summary
+        if: always()
+        run: |
+          if [ -f .agent-run-report.md ]; then
+            cat .agent-run-report.md >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Push Verified Milestone Commits
+        run: |
+          if [ ! -f .verified_pass ]; then
+            echo "No .verified_pass sentinel found — skipping push (all done, quota paused, or rolled back)."
+            rm -f .agent-run-report.md .last_commit_msg
+            exit 0
+          fi
+
+          rm -f .verified_pass .agent-run-report.md .last_commit_msg
+
+          git fetch origin "${{ github.ref_name }}"
+          AHEAD=$(git rev-list --count "origin/${{ github.ref_name }}..HEAD" || echo "0")
+          if [ "$AHEAD" -gt 0 ]; then
+            echo "Pushing $AHEAD verified milestone commit(s) to ${{ github.ref_name }}..."
+            if ! git rebase --autostash "origin/${{ github.ref_name }}"; then
+              echo "Rebase conflict detected; aborting rebase cleanly."
+              git rebase --abort || true
+              exit 1
+            fi
+            git push origin "HEAD:${{ github.ref_name }}"
+          else
+            echo "No new local commits to push."
+          fi

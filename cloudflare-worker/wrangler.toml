@@ -1,0 +1,7 @@
+name = "dw-cron-trigger"
+main = "dw-cron-trigger.js"
+compatibility_date = "2026-01-01"
+
+[triggers]
+# Sole hourly heartbeat: fires every hour at :17 UTC (:47 IST) -> 24 requests/day (0.024% of Cloudflare free tier)
+crons = ["17 * * * *"]
