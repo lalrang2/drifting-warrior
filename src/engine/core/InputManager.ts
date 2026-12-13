@@ -452,6 +452,7 @@ export class InputManager {
       win.addEventListener('blur', this.onWindowBlur);
       win.addEventListener('mouseup', this.onWindowMouseUp);
       win.addEventListener('pointerup', this.onWindowPointerUp);
+      win.addEventListener('pointercancel', this.onWindowPointerCancel);
       win.addEventListener('mousemove', this.onWindowMouseMove);
       win.addEventListener('pointermove', this.onWindowPointerMove);
     }
@@ -472,6 +473,7 @@ export class InputManager {
       win.removeEventListener('blur', this.onWindowBlur);
       win.removeEventListener('mouseup', this.onWindowMouseUp);
       win.removeEventListener('pointerup', this.onWindowPointerUp);
+      win.removeEventListener('pointercancel', this.onWindowPointerCancel);
       win.removeEventListener('mousemove', this.onWindowMouseMove);
       win.removeEventListener('pointermove', this.onWindowPointerMove);
     }
@@ -609,6 +611,15 @@ export class InputManager {
     }
     this.updatePointerCoords(event.clientX, event.clientY);
     this.releaseToken(token);
+  };
+
+  private readonly onWindowPointerCancel = (event: PointerEvent): void => {
+    if (event.pointerType === 'touch') {
+      return;
+    }
+    this.releaseToken('MouseLeft');
+    this.releaseToken('MouseMiddle');
+    this.releaseToken('MouseRight');
   };
 
   private readonly onCanvasMouseMove = (event: MouseEvent): void => {

@@ -13,6 +13,7 @@ import {
   engineEventBus,
   engineQaBridge,
 } from './engine';
+import type { InputManager } from './engine';
 import { UI_PALETTE, UI_Z_LAYERS, VIRTUAL_HEIGHT, VIRTUAL_WIDTH } from './ui/theme';
 
 interface ShellHudStatus {
@@ -21,6 +22,7 @@ interface ShellHudStatus {
   activeMode: ActiveMode;
   regionId: RegionId;
   paused: boolean;
+  activeHotbarSlot: number;
   displayWidth: number;
   displayHeight: number;
   integerScale: number;
@@ -60,6 +62,8 @@ const badgeStyle: CSSProperties = {
   pointerEvents: 'none',
 };
 
+const HOTBAR_SLOT_COUNT = 9;
+
 export function App() {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
 
@@ -73,6 +77,7 @@ export function App() {
       activeMode: 'Story',
       regionId: 0,
       paused: false,
+      activeHotbarSlot: 0,
       displayWidth: metrics.displayWidth,
       displayHeight: metrics.displayHeight,
       integerScale: metrics.integerScale,
@@ -86,13 +91,14 @@ export function App() {
     }
 
     const pixelCanvas = new PixelCanvas(canvasEl);
-    const inputManager = createInputManager({
+    const inputManager: InputManager = createInputManager({
       canvas: canvasEl,
       virtualWidth: VIRTUAL_WIDTH,
       virtualHeight: VIRTUAL_HEIGHT,
     });
     const activeMode: ActiveMode = 'Story';
     const regionId: RegionId = 0;
+    let activeHotbarSlot = 0;
 
     const worldBounds = createBoundsFromSize(
       LOW_CROWN_WORLD_WIDTH,
@@ -121,6 +127,7 @@ export function App() {
         activeMode,
         regionId,
         paused: loopRef.isPaused(),
+        activeHotbarSlot,
         displayWidth: latestMetrics.displayWidth,
         displayHeight: latestMetrics.displayHeight,
         integerScale: latestMetrics.integerScale,
@@ -129,6 +136,29 @@ export function App() {
 
     const gameLoop = createGameLoop({
       onUpdate: (dt) => {
+        if (inputManager.isActionJustPressed('pause')) {
+          gameLoop.pause('user');
+          inputManager.endStep();
+          return;
+        }
+
+        const hotbarRequest = inputManager.getHotbarJustPressedSlot();
+        if (hotbarRequest !== null && hotbarRequest !== activeHotbarSlot) {
+          activeHotbarSlot = hotbarRequest;
+          syncReactHud(gameLoop);
+        } else {
+          const wheelSteps = inputManager.getWheelSteps();
+          if (wheelSteps !== 0) {
+            const nextSlot =
+              (((activeHotbarSlot + wheelSteps) % HOTBAR_SLOT_COUNT) + HOTBAR_SLOT_COUNT) %
+              HOTBAR_SLOT_COUNT;
+            if (nextSlot !== activeHotbarSlot) {
+              activeHotbarSlot = nextSlot;
+              syncReactHud(gameLoop);
+            }
+          }
+        }
+
         const t = gameLoop.getElapsedSec();
         const panFreq = 0.45;
         const panAmp = 88;
@@ -137,7 +167,13 @@ export function App() {
         camera.update({ x: targetX, y: anchorCenterY, vx: targetVx, vy: 0 }, dt);
         inputManager.endStep();
       },
-      onRender: () => {
+      onRender: (_alpha, _fps, paused) => {
+        if (paused) {
+          if (inputManager.isActionJustPressed('pause')) {
+            gameLoop.resume('user');
+          }
+          inputManager.endStep();
+        }
         pixelCanvas.renderBaselineScene(
           gameLoop.getTickCount(),
           gameLoop.getElapsedSec(),
@@ -173,6 +209,7 @@ export function App() {
         window.innerHeight,
         'auto',
       );
+      inputManager.setVirtualSize(VIRTUAL_WIDTH, VIRTUAL_HEIGHT);
       syncReactHud(gameLoop);
     };
 
@@ -196,7 +233,7 @@ export function App() {
       gameLoop.destroy();
       inputManager.destroy();
       pixelCanvas.setCamera(null);
-      pixelCanvas.detachCanvas();
+      pixelCanvas.detachCanvas();;
     };
   }, []);
 
@@ -227,6 +264,7 @@ export function App() {
         />
         <div
           data-testid="ui-overlay"
+          data-hotbar-slot={hudStatus.activeHotbarSlot + 1}
           style={{
             position: 'absolute',
             inset: 0,
@@ -242,6 +280,12 @@ export function App() {
             <span>{`${VIRTUAL_WIDTH}x${VIRTUAL_HEIGHT} (${hudStatus.integerScale}x)`}</span>
             {' | '}
             <span style={{ color: UI_PALETTE.accentGold }}>{`${hudStatus.fps} FPS`}</span>
+            {hudStatus.paused ? (
+              <>
+                {' | '}
+                <span style={{ color: UI_PALETTE.warningAmber }}>PAUSED</span>
+              </>
+            ) : null}
           </div>
         </div>
       </div>
