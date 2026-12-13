@@ -1,0 +1,227 @@
+import type {
+  ActiveMode,
+  HatState,
+  PlayerMovementState,
+  RegionId,
+} from '../../data/schemas';
+import { VIRTUAL_HEIGHT, VIRTUAL_WIDTH } from '../../ui/theme';
+
+export interface QaWorldBounds {
+  width: number;
+  height: number;
+  minX?: number;
+  minY?: number;
+  maxX?: number;
+  maxY?: number;
+}
+
+export interface QaPlayerSnapshot {
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  stamina: number;
+  maxStamina: number;
+  isStaminaLocked: boolean;
+  grounded: boolean;
+  state: PlayerMovementState;
+  hp?: number;
+  maxHp?: number;
+}
+
+export interface QaHatSnapshot {
+  state: HatState;
+  x: number;
+  y: number;
+}
+
+export interface QaSnapshot {
+  fps: number;
+  tickCount: number;
+  activeMode: ActiveMode;
+  regionId: RegionId;
+  paused: boolean;
+  canvasWidth: number;
+  canvasHeight: number;
+  pixelScale: number;
+  imageSmoothingEnabled: boolean;
+  player?: QaPlayerSnapshot;
+  hat?: QaHatSnapshot;
+  worldBounds?: QaWorldBounds;
+}
+
+export interface QaSnapshotSource {
+  getFps: () => number;
+  getTickCount: () => number;
+  getActiveMode: () => ActiveMode;
+  getRegionId: () => RegionId;
+  isPaused: () => boolean;
+  getCanvasSize: () => { width: number; height: number };
+  getPixelScale: () => number;
+  getImageSmoothingEnabled: () => boolean;
+  getPlayer?: () => QaPlayerSnapshot | undefined;
+  getHat?: () => QaHatSnapshot | undefined;
+  getWorldBounds?: () => QaWorldBounds | undefined;
+}
+
+export interface DwQaApi {
+  readonly getSnapshot: () => QaSnapshot;
+}
+
+declare global {
+  interface Window {
+    __DW_QA__?: DwQaApi;
+  }
+}
+
+function sanitizeFinite(value: number, fallback = 0): number {
+  return Number.isFinite(value) ? value : fallback;
+}
+
+function clonePlayerSnapshot(
+  player: QaPlayerSnapshot | undefined,
+): QaPlayerSnapshot | undefined {
+  if (!player) {
+    return undefined;
+  }
+  const cloned: QaPlayerSnapshot = {
+    x: sanitizeFinite(player.x),
+    y: sanitizeFinite(player.y),
+    vx: sanitizeFinite(player.vx),
+    vy: sanitizeFinite(player.vy),
+    stamina: sanitizeFinite(player.stamina),
+    maxStamina: sanitizeFinite(player.maxStamina, 100),
+    isStaminaLocked: Boolean(player.isStaminaLocked),
+    grounded: Boolean(player.grounded),
+    state: player.state,
+  };
+  if (player.hp !== undefined) {
+    cloned.hp = sanitizeFinite(player.hp);
+  }
+  if (player.maxHp !== undefined) {
+    cloned.maxHp = sanitizeFinite(player.maxHp);
+  }
+  return Object.freeze(cloned);
+}
+
+function cloneHatSnapshot(
+  hat: QaHatSnapshot | undefined,
+): QaHatSnapshot | undefined {
+  if (!hat) {
+    return undefined;
+  }
+  return Object.freeze({
+    state: hat.state,
+    x: sanitizeFinite(hat.x),
+    y: sanitizeFinite(hat.y),
+  });
+}
+
+function cloneWorldBounds(
+  bounds: QaWorldBounds | undefined,
+): QaWorldBounds | undefined {
+  if (!bounds) {
+    return undefined;
+  }
+  const cloned: QaWorldBounds = {
+    width: sanitizeFinite(bounds.width),
+    height: sanitizeFinite(bounds.height),
+  };
+  if (bounds.minX !== undefined) {
+    cloned.minX = sanitizeFinite(bounds.minX);
+  }
+  if (bounds.minY !== undefined) {
+    cloned.minY = sanitizeFinite(bounds.minY);
+  }
+  if (bounds.maxX !== undefined) {
+    cloned.maxX = sanitizeFinite(bounds.maxX);
+  }
+  if (bounds.maxY !== undefined) {
+    cloned.maxY = sanitizeFinite(bounds.maxY);
+  }
+  return Object.freeze(cloned);
+}
+
+export class QaBridge {
+  private source: QaSnapshotSource | null = null;
+  private readonly api: DwQaApi;
+
+  constructor() {
+    this.api = Object.freeze({
+      getSnapshot: () => this.getSnapshot(),
+    });
+  }
+
+  public setSource(source: QaSnapshotSource): () => void {
+    this.source = source;
+    return () => {
+      if (this.source === source) {
+        this.source = null;
+      }
+    };
+  }
+
+  public getSnapshot(): QaSnapshot {
+    const src = this.source;
+    const canvasSize = src?.getCanvasSize() ?? {
+      width: VIRTUAL_WIDTH,
+      height: VIRTUAL_HEIGHT,
+    };
+    const player = clonePlayerSnapshot(src?.getPlayer?.());
+    const hat = cloneHatSnapshot(src?.getHat?.());
+    const worldBounds = cloneWorldBounds(src?.getWorldBounds?.());
+
+    const snapshot: QaSnapshot = {
+      fps: sanitizeFinite(src?.getFps() ?? 0),
+      tickCount: Math.max(0, Math.floor(sanitizeFinite(src?.getTickCount() ?? 0))),
+      activeMode: src?.getActiveMode() ?? 'Story',
+      regionId: src?.getRegionId() ?? 0,
+      paused: Boolean(src?.isPaused() ?? false),
+      canvasWidth: Math.max(1, Math.floor(sanitizeFinite(canvasSize.width, VIRTUAL_WIDTH))),
+      canvasHeight: Math.max(1, Math.floor(sanitizeFinite(canvasSize.height, VIRTUAL_HEIGHT))),
+      pixelScale: Math.max(1, sanitizeFinite(src?.getPixelScale() ?? 1, 1)),
+      imageSmoothingEnabled: Boolean(src?.getImageSmoothingEnabled() ?? false),
+    };
+
+    if (player !== undefined) {
+      snapshot.player = player;
+    }
+    if (hat !== undefined) {
+      snapshot.hat = hat;
+    }
+    if (worldBounds !== undefined) {
+      snapshot.worldBounds = worldBounds;
+    }
+
+    return Object.freeze(snapshot);
+  }
+
+  public getApi(): DwQaApi {
+    return this.api;
+  }
+
+  public attachToWindow(target?: Window): DwQaApi {
+    const win = target ?? (typeof window !== 'undefined' ? window : undefined);
+    if (win) {
+      win.__DW_QA__ = this.api;
+    }
+    return this.api;
+  }
+
+  public detachFromWindow(target?: Window): void {
+    const win = target ?? (typeof window !== 'undefined' ? window : undefined);
+    if (win && win.__DW_QA__ === this.api) {
+      delete win.__DW_QA__;
+    }
+  }
+}
+
+export const engineQaBridge = new QaBridge();
+
+export function attachQaBridge(target?: Window): DwQaApi {
+  return engineQaBridge.attachToWindow(target);
+}
+
+if (typeof window !== 'undefined') {
+  engineQaBridge.attachToWindow(window);
+}

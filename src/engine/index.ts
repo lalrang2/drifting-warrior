@@ -24,3 +24,22 @@ export type {
   GameLoopSnapshot,
   RenderCallback,
 } from './core/GameLoop';
+export {
+  QaBridge,
+  attachQaBridge,
+  engineQaBridge,
+} from './core/QaBridge';
+export type {
+  DwQaApi,
+  QaHatSnapshot,
+  QaPlayerSnapshot,
+  QaSnapshot,
+  QaSnapshotSource,
+  QaWorldBounds,
+} from './core/QaBridge';
+export {
+  LOW_CROWN_PALETTE,
+  PixelCanvas,
+  computeIntegerCanvasMetrics,
+} from './render/PixelCanvas';
+export type { CanvasDisplayMetrics } from './render/PixelCanvas';
