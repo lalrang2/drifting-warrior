@@ -81,6 +81,7 @@ export interface HeroSpriteDrawOptions {
   hasHat?: boolean;
   state?: PlayerMovementState;
   thrusterMode?: HeroThrusterVisualMode;
+  lowStamina?: boolean;
   tickCount?: number;
   scaleX?: number;
   scaleY?: number;
@@ -422,7 +423,14 @@ export class HeroSpriteRenderer {
     options: HeroSpriteDrawOptions = {},
   ): void {
     const tickCount = Math.max(0, Math.floor(options.tickCount ?? 0));
-    const thrusterMode = options.thrusterMode ?? resolveHeroThrusterMode(options.state);
+    let thrusterMode = options.thrusterMode ?? resolveHeroThrusterMode(options.state);
+    if (
+      options.lowStamina &&
+      (thrusterMode === 'thrust' || thrusterMode === 'boost') &&
+      tickCount % 6 < 2
+    ) {
+      thrusterMode = 'sputter';
+    }
     const bobDivisor =
       thrusterMode === 'boost'
         ? 4

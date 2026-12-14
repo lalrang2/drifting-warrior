@@ -18,6 +18,8 @@ export const HERO_SPRITE_OFFSET_Y = -3;
 
 export const HERO_DEFAULT_MAX_HP = 100;
 export const HERO_DEFAULT_MAX_STAMINA = 100;
+export const HERO_LOW_STAMINA_THRESHOLD = 25;
+export const HERO_STAMINA_UNLOCK_THRESHOLD = 20;
 export const HERO_DEFAULT_MAX_REPAIR_CHARGES = 3;
 export const HERO_SQUASH_RECOVER_SEC = 0.14;
 
@@ -82,6 +84,7 @@ export interface HeroRenderState {
   hasHat: boolean;
   movementState: PlayerMovementState;
   thrusterMode: HeroThrusterVisualMode;
+  lowStamina: boolean;
   scaleX: number;
   scaleY: number;
   tiltRad: number;
@@ -148,6 +151,25 @@ function snapCoord(value: number): number {
   }
   const rounded = Math.round(value);
   return rounded === 0 ? 0 : rounded;
+}
+
+export function clampStaminaValue(value: number, maxStamina: number): number {
+  const safeMax = Math.max(
+    1,
+    typeof maxStamina === 'number' && Number.isFinite(maxStamina)
+      ? maxStamina
+      : HERO_DEFAULT_MAX_STAMINA,
+  );
+  if (typeof value !== 'number' || Number.isNaN(value)) {
+    return 0;
+  }
+  if (value <= 0) {
+    return 0;
+  }
+  if (value >= safeMax) {
+    return safeMax;
+  }
+  return value;
 }
 
 export function resolveSpawnAbovePad(
@@ -223,9 +245,8 @@ export class HeroEntity {
       1,
       sanitizeFinite(options.maxStamina, HERO_DEFAULT_MAX_STAMINA),
     );
-    this.stamina = clampValue(
+    this.stamina = clampStaminaValue(
       sanitizeFinite(options.stamina, this.maxStamina),
-      0,
       this.maxStamina,
     );
     this.isStaminaLocked = Boolean(options.isStaminaLocked ?? this.stamina <= 0);
@@ -402,16 +423,27 @@ export class HeroEntity {
     this.hasHat = hasHat;
   }
 
-  public setStamina(value: number): void {
-    this.stamina = clampValue(sanitizeFinite(value, this.stamina), 0, this.maxStamina);
-    if (this.stamina <= 0) {
+  public isLowStamina(): boolean {
+    return this.stamina < HERO_LOW_STAMINA_THRESHOLD || this.isStaminaLocked;
+  }
+
+  public setStamina(value: number, forceUnlockPositive = false): number {
+    const clamped = clampStaminaValue(value, this.maxStamina);
+    this.stamina = clamped;
+    if (clamped <= 0) {
       this.isStaminaLocked = true;
+    } else if (
+      forceUnlockPositive ||
+      (this.isStaminaLocked && clamped >= HERO_STAMINA_UNLOCK_THRESHOLD)
+    ) {
+      this.isStaminaLocked = false;
     }
+    return clamped;
   }
 
   public setMaxStamina(value: number): void {
     this.maxStamina = Math.max(1, sanitizeFinite(value, this.maxStamina));
-    this.stamina = clampValue(this.stamina, 0, this.maxStamina);
+    this.stamina = clampStaminaValue(this.stamina, this.maxStamina);
   }
 
   public setStaminaLocked(locked: boolean): void {
@@ -494,6 +526,7 @@ export class HeroEntity {
       hasHat: this.hasHat,
       movementState: this.state,
       thrusterMode: resolveHeroThrusterMode(this.state),
+      lowStamina: this.isLowStamina(),
       scaleX: this.scaleX,
       scaleY: this.scaleY,
       tiltRad: this.tiltRad,
@@ -509,6 +542,7 @@ export class HeroEntity {
       hasHat: render.hasHat,
       state: render.movementState,
       thrusterMode: render.thrusterMode,
+      lowStamina: render.lowStamina,
       tickCount: render.tickCount,
       scaleX: render.scaleX,
       scaleY: render.scaleY,

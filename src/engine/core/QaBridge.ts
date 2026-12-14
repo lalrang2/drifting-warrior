@@ -74,10 +74,12 @@ export interface QaSnapshotSource {
   getPlayer?: () => QaPlayerSnapshot | undefined;
   getHat?: () => QaHatSnapshot | undefined;
   getWorldBounds?: () => QaWorldBounds | undefined;
+  setStaminaForTest?: (value: number) => number | void;
 }
 
 export interface DwQaApi {
   readonly getSnapshot: () => QaSnapshot;
+  readonly setStaminaForTest: (value: number) => number;
 }
 
 declare global {
@@ -183,6 +185,7 @@ export class QaBridge {
   constructor() {
     this.api = Object.freeze({
       getSnapshot: () => this.getSnapshot(),
+      setStaminaForTest: (value: number) => this.setStaminaForTest(value),
     });
   }
 
@@ -193,6 +196,17 @@ export class QaBridge {
         this.source = null;
       }
     };
+  }
+
+  public setStaminaForTest(value: number): number {
+    const src = this.source;
+    if (src?.setStaminaForTest) {
+      const result = src.setStaminaForTest(value);
+      if (typeof result === 'number' && Number.isFinite(result)) {
+        return result;
+      }
+    }
+    return this.getSnapshot().player?.stamina ?? 0;
   }
 
   public getSnapshot(): QaSnapshot {

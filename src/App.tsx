@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
 import type { CSSProperties } from 'react';
-import type { ActiveMode, RegionId } from './data/schemas';
+import type { ActiveMode, PlayerMovementState, RegionId } from './data/schemas';
 import {
+  HERO_DEFAULT_MAX_STAMINA,
+  HERO_LOW_STAMINA_THRESHOLD,
   LOW_CROWN_WORLD_HEIGHT,
   LOW_CROWN_WORLD_WIDTH,
   PixelCanvas,
@@ -28,6 +30,11 @@ interface ShellHudStatus {
   displayWidth: number;
   displayHeight: number;
   integerScale: number;
+  stamina: number;
+  maxStamina: number;
+  isStaminaLocked: boolean;
+  isLowStamina: boolean;
+  movementState: PlayerMovementState;
 }
 
 const shellStyle: CSSProperties = {
@@ -50,18 +57,14 @@ const shellStyle: CSSProperties = {
 };
 
 const badgeStyle: CSSProperties = {
-  position: 'absolute',
-  top: '8px',
-  left: '8px',
   padding: '4px 8px',
-  backgroundColor: 'rgba(33, 39, 68, 0.86)',
+  backgroundColor: 'rgba(33, 39, 68, 0.88)',
   border: `1px solid ${UI_PALETTE.panelBorder}`,
   color: UI_PALETTE.textPrimary,
   fontSize: '10px',
   lineHeight: 1.3,
   letterSpacing: '0.5px',
   textShadow: `1px 1px 0 ${UI_PALETTE.outlineIndigo}`,
-  pointerEvents: 'none',
 };
 
 const HOTBAR_SLOT_COUNT = 9;
@@ -83,6 +86,11 @@ export function App() {
       displayWidth: metrics.displayWidth,
       displayHeight: metrics.displayHeight,
       integerScale: metrics.integerScale,
+      stamina: HERO_DEFAULT_MAX_STAMINA,
+      maxStamina: HERO_DEFAULT_MAX_STAMINA,
+      isStaminaLocked: false,
+      isLowStamina: false,
+      movementState: 'AirborneDrift',
     };
   });
 
@@ -126,7 +134,18 @@ export function App() {
       'auto',
     );
 
+    let lastSyncedHalfStamina = Math.round(heroEntity.stamina * 2);
+    let lastSyncedLocked = heroEntity.isStaminaLocked;
+    let lastSyncedMovementState = heroEntity.state;
+
     const syncReactHud = (loopRef: ReturnType<typeof createGameLoop>): void => {
+      const safeStamina = Number.isFinite(heroEntity.stamina) ? heroEntity.stamina : 0;
+      const safeMaxStamina = Number.isFinite(heroEntity.maxStamina) && heroEntity.maxStamina > 0
+        ? heroEntity.maxStamina
+        : HERO_DEFAULT_MAX_STAMINA;
+      lastSyncedHalfStamina = Math.round(safeStamina * 2);
+      lastSyncedLocked = heroEntity.isStaminaLocked;
+      lastSyncedMovementState = heroEntity.state;
       setHudStatus({
         fps: Math.round(loopRef.getFps()),
         tickCount: loopRef.getTickCount(),
@@ -137,6 +156,11 @@ export function App() {
         displayWidth: latestMetrics.displayWidth,
         displayHeight: latestMetrics.displayHeight,
         integerScale: latestMetrics.integerScale,
+        stamina: safeStamina,
+        maxStamina: safeMaxStamina,
+        isStaminaLocked: heroEntity.isStaminaLocked,
+        isLowStamina: safeStamina < HERO_LOW_STAMINA_THRESHOLD || heroEntity.isStaminaLocked,
+        movementState: heroEntity.state,
       });
     };
 
@@ -150,9 +174,10 @@ export function App() {
         }
 
         const hotbarRequest = inputManager.getHotbarJustPressedSlot();
+        let slotChanged = false;
         if (hotbarRequest !== null && hotbarRequest !== activeHotbarSlot) {
           activeHotbarSlot = hotbarRequest;
-          syncReactHud(gameLoop);
+          slotChanged = true;
         } else {
           const wheelSteps = inputManager.getWheelSteps();
           if (wheelSteps !== 0) {
@@ -161,7 +186,7 @@ export function App() {
               HOTBAR_SLOT_COUNT;
             if (nextSlot !== activeHotbarSlot) {
               activeHotbarSlot = nextSlot;
-              syncReactHud(gameLoop);
+              slotChanged = true;
             }
           }
         }
@@ -172,6 +197,15 @@ export function App() {
         pixelCanvas.getParticlePool().update(dt);
         camera.update(heroEntity.getCameraTarget(), dt);
         inputManager.endStep(dt);
+
+        const currentHalfStamina = Math.round(heroEntity.stamina * 2);
+        const staminaChanged =
+          currentHalfStamina !== lastSyncedHalfStamina ||
+          heroEntity.isStaminaLocked !== lastSyncedLocked ||
+          heroEntity.state !== lastSyncedMovementState;
+        if (slotChanged || (staminaChanged && gameLoop.getTickCount() % 3 === 0)) {
+          syncReactHud(gameLoop);
+        }
       },
       onRender: (_alpha, _fps, paused) => {
         if (paused) {
@@ -208,6 +242,11 @@ export function App() {
         maxX: worldBounds.maxX,
         maxY: worldBounds.maxY,
       }),
+      setStaminaForTest: (value: number) => {
+        const next = playerController.setStaminaForTest(value);
+        syncReactHud(gameLoop);
+        return next;
+      },
     });
     engineQaBridge.attachToWindow();
 
@@ -247,8 +286,54 @@ export function App() {
     };
   }, []);
 
+  const safeStamina = Number.isFinite(hudStatus.stamina) ? Math.max(0, hudStatus.stamina) : 0;
+  const safeMaxStamina =
+    Number.isFinite(hudStatus.maxStamina) && hudStatus.maxStamina > 0
+      ? hudStatus.maxStamina
+      : HERO_DEFAULT_MAX_STAMINA;
+  const staminaPercent = Math.max(
+    0,
+    Math.min(100, Math.round((safeStamina / safeMaxStamina) * 1000) / 10),
+  );
+  const lowThresholdPercent = Math.max(
+    0,
+    Math.min(100, (HERO_LOW_STAMINA_THRESHOLD / safeMaxStamina) * 100),
+  );
+  const staminaDisplayValue = Math.round(safeStamina);
+  const maxStaminaDisplayValue = Math.round(safeMaxStamina);
+
   return (
     <main style={shellStyle} data-testid="app-shell">
+      <style>{`
+        @keyframes dwAmberPulse {
+          0%, 100% {
+            background-color: ${UI_PALETTE.warningAmber};
+            opacity: 1;
+          }
+          50% {
+            background-color: ${UI_PALETTE.dangerCoral};
+            opacity: 0.72;
+          }
+        }
+        @keyframes dwAmberBorderPulse {
+          0%, 100% {
+            border-color: ${UI_PALETTE.warningAmber};
+          }
+          50% {
+            border-color: ${UI_PALETTE.dangerCoral};
+          }
+        }
+        @keyframes dwWarnIconPulse {
+          0%, 100% {
+            transform: scale(1);
+            opacity: 1;
+          }
+          50% {
+            transform: scale(1.12);
+            opacity: 0.65;
+          }
+        }
+      `}</style>
       <div
         data-testid="canvas-stage"
         style={{
@@ -282,20 +367,148 @@ export function App() {
             zIndex: UI_Z_LAYERS.hud,
           }}
         >
-          <div style={badgeStyle} data-testid="engine-status-badge">
-            <span>Drifting Warrior</span>
-            {' | '}
-            <span style={{ color: UI_PALETTE.panelHighlight }}>The Low Crown</span>
-            {' | '}
-            <span>{`${VIRTUAL_WIDTH}x${VIRTUAL_HEIGHT} (${hudStatus.integerScale}x)`}</span>
-            {' | '}
-            <span style={{ color: UI_PALETTE.accentGold }}>{`${hudStatus.fps} FPS`}</span>
-            {hudStatus.paused ? (
-              <>
-                {' | '}
-                <span style={{ color: UI_PALETTE.warningAmber }}>PAUSED</span>
-              </>
-            ) : null}
+          <div
+            style={{
+              position: 'absolute',
+              top: '8px',
+              left: '8px',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: '4px',
+              alignItems: 'flex-start',
+            }}
+          >
+            <div style={badgeStyle} data-testid="engine-status-badge">
+              <span>Drifting Warrior</span>
+              {' | '}
+              <span style={{ color: UI_PALETTE.panelHighlight }}>The Low Crown</span>
+              {' | '}
+              <span>{`${VIRTUAL_WIDTH}x${VIRTUAL_HEIGHT} (${hudStatus.integerScale}x)`}</span>
+              {' | '}
+              <span style={{ color: UI_PALETTE.accentGold }}>{`${hudStatus.fps} FPS`}</span>
+              {hudStatus.paused ? (
+                <>
+                  {' | '}
+                  <span style={{ color: UI_PALETTE.warningAmber }}>PAUSED</span>
+                </>
+              ) : null}
+            </div>
+            <div
+              data-testid="stamina-hud"
+              data-low-stamina={hudStatus.isLowStamina ? 'true' : 'false'}
+              data-stamina-locked={hudStatus.isStaminaLocked ? 'true' : 'false'}
+              data-warning-pulse={hudStatus.isLowStamina ? 'amber' : 'none'}
+              style={{
+                width: '164px',
+                padding: '4px 6px',
+                backgroundColor: 'rgba(33, 39, 68, 0.88)',
+                border: `1px solid ${
+                  hudStatus.isLowStamina ? UI_PALETTE.warningAmber : UI_PALETTE.panelBorder
+                }`,
+                animation: hudStatus.isLowStamina
+                  ? 'dwAmberBorderPulse 0.65s ease-in-out infinite'
+                  : 'none',
+                boxShadow: `1px 1px 0 ${UI_PALETTE.outlineIndigo}`,
+              }}
+            >
+              <div
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  fontSize: '9px',
+                  lineHeight: 1.2,
+                  marginBottom: '3px',
+                  textShadow: `1px 1px 0 ${UI_PALETTE.outlineIndigo}`,
+                }}
+              >
+                <span
+                  style={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '4px',
+                    color: hudStatus.isLowStamina
+                      ? UI_PALETTE.warningAmber
+                      : UI_PALETTE.panelHighlight,
+                  }}
+                >
+                  {hudStatus.isLowStamina ? (
+                    <svg
+                      data-testid="stamina-warning-icon"
+                      width="10"
+                      height="9"
+                      viewBox="0 0 10 9"
+                      aria-label="Low stamina warning"
+                      style={{
+                        display: 'block',
+                        animation: 'dwWarnIconPulse 0.65s ease-in-out infinite',
+                      }}
+                    >
+                      <polygon
+                        points="5,0 10,9 0,9"
+                        fill={UI_PALETTE.outlineIndigo}
+                      />
+                      <polygon
+                        points="5,1.5 8.5,8 1.5,8"
+                        fill={UI_PALETTE.warningAmber}
+                      />
+                      <rect x="4.5" y="3.5" width="1" height="2.5" fill={UI_PALETTE.outlineIndigo} />
+                      <rect x="4.5" y="6.7" width="1" height="1" fill={UI_PALETTE.outlineIndigo} />
+                    </svg>
+                  ) : null}
+                  <span>{hudStatus.isStaminaLocked ? 'LOCKED' : 'THRUST'}</span>
+                </span>
+                <span
+                  style={{
+                    color: hudStatus.isLowStamina
+                      ? UI_PALETTE.accentGold
+                      : UI_PALETTE.textPrimary,
+                  }}
+                >
+                  {`${staminaDisplayValue}/${maxStaminaDisplayValue}`}
+                </span>
+              </div>
+              <div
+                style={{
+                  position: 'relative',
+                  width: '100%',
+                  height: '7px',
+                  backgroundColor: UI_PALETTE.outlineIndigo,
+                  border: `1px solid ${UI_PALETTE.panelBorder}`,
+                  boxSizing: 'border-box',
+                  overflow: 'hidden',
+                }}
+              >
+                <div
+                  data-testid="stamina-bar-fill"
+                  style={{
+                    width: `${staminaPercent}%`,
+                    height: '100%',
+                    backgroundColor: hudStatus.isLowStamina
+                      ? UI_PALETTE.warningAmber
+                      : UI_PALETTE.staminaCyan,
+                    borderTop: `1px solid ${
+                      hudStatus.isLowStamina ? UI_PALETTE.accentGold : UI_PALETTE.panelHighlight
+                    }`,
+                    boxSizing: 'border-box',
+                    animation: hudStatus.isLowStamina
+                      ? 'dwAmberPulse 0.65s ease-in-out infinite'
+                      : 'none',
+                  }}
+                />
+                <div
+                  style={{
+                    position: 'absolute',
+                    top: 0,
+                    bottom: 0,
+                    left: `${lowThresholdPercent}%`,
+                    width: '1px',
+                    backgroundColor: UI_PALETTE.bgDeepIndigo,
+                    opacity: 0.75,
+                  }}
+                />
+              </div>
+            </div>
           </div>
         </div>
       </div>
