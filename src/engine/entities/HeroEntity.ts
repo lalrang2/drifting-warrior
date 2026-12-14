@@ -192,6 +192,8 @@ export class HeroEntity {
   private spawnPad: SolidGroundPad;
   private solidPads: SolidGroundPad[];
 
+  private thrustDirX = 0;
+  private thrustDirY = 0;
   private scaleX = 1;
   private scaleY = 1;
   private scaleStartX = 1;
@@ -325,6 +327,8 @@ export class HeroEntity {
     this.state = this.grounded ? 'GroundIdle' : 'AirborneDrift';
     this.stamina = this.maxStamina;
     this.isStaminaLocked = false;
+    this.thrustDirX = 0;
+    this.thrustDirY = 0;
     this.scaleX = 1;
     this.scaleY = 1;
     this.scaleStartX = 1;
@@ -357,6 +361,29 @@ export class HeroEntity {
     if (Number.isFinite(vy)) {
       this.vy = vy;
     }
+  }
+
+  public setThrustDirection(dx: number, dy: number): void {
+    this.thrustDirX = clampValue(sanitizeFinite(dx, 0), -1, 1);
+    this.thrustDirY = clampValue(sanitizeFinite(dy, 0), -1, 1);
+  }
+
+  public getThrustDirection(): { x: number; y: number } {
+    return {
+      x: this.thrustDirX,
+      y: this.thrustDirY,
+    };
+  }
+
+  public getTiltRad(): number {
+    return this.tiltRad;
+  }
+
+  public getScale(): { x: number; y: number } {
+    return {
+      x: this.scaleX,
+      y: this.scaleY,
+    };
   }
 
   public setMovementState(state: PlayerMovementState): void {
@@ -420,20 +447,34 @@ export class HeroEntity {
       this.animTickCount += 1;
     }
 
+    const isBoosting = this.state === 'AirborneBoost' || this.state === 'AirDash';
     if (this.scaleTimerSec > 0) {
       this.scaleTimerSec = Math.max(0, this.scaleTimerSec - safeDt);
       const progress = 1 - this.scaleTimerSec / HERO_SQUASH_RECOVER_SEC;
       this.scaleX = this.scaleStartX + (1 - this.scaleStartX) * progress;
       this.scaleY = this.scaleStartY + (1 - this.scaleStartY) * progress;
     } else {
-      this.scaleX = 1;
-      this.scaleY = 1;
+      const targetScaleX = isBoosting ? 0.92 : 1;
+      const targetScaleY = isBoosting ? 1.1 : 1;
+      const scaleAlpha = 1 - Math.exp(-14 * safeDt);
+      this.scaleX += (targetScaleX - this.scaleX) * scaleAlpha;
+      this.scaleY += (targetScaleY - this.scaleY) * scaleAlpha;
+      if (Math.abs(targetScaleX - this.scaleX) < 0.002) {
+        this.scaleX = targetScaleX;
+      }
+      if (Math.abs(targetScaleY - this.scaleY) < 0.002) {
+        this.scaleY = targetScaleY;
+      }
     }
 
-    const targetTilt =
-      this.grounded || this.state === 'ScriptedCutscene'
-        ? 0
-        : clampValue(this.vx * 0.0012, -0.22, 0.22);
+    let targetTilt = 0;
+    if (!this.grounded && this.state !== 'ScriptedCutscene' && this.state !== 'Possessing') {
+      const maxTilt = isBoosting ? 0.3 : 0.24;
+      const velFactor = isBoosting ? 0.00155 : 0.00145;
+      const thrustLean =
+        this.state === 'AirborneThrust' || isBoosting ? this.thrustDirX * 0.045 : 0;
+      targetTilt = clampValue(this.vx * velFactor + thrustLean, -maxTilt, maxTilt);
+    }
     const tiltAlpha = 1 - Math.exp(-12 * safeDt);
     this.tiltRad += (targetTilt - this.tiltRad) * tiltAlpha;
     if (Math.abs(this.tiltRad) < 0.001) {

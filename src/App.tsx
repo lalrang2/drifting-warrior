@@ -168,6 +168,8 @@ export function App() {
 
         playerController.update(inputManager, dt);
         heroEntity.updateRenderState(dt);
+        pixelCanvas.getParticlePool().emitHeroThrusterExhaust(heroEntity, dt);
+        pixelCanvas.getParticlePool().update(dt);
         camera.update(heroEntity.getCameraTarget(), dt);
         inputManager.endStep(dt);
       },
@@ -232,12 +234,13 @@ export function App() {
     gameLoop.start();
 
     return () => {
-      window.clearInterval(hudTimer); 
+      window.clearInterval(hudTimer);
       unsubPause();
       window.removeEventListener('resize', handleResize);
       unregisterQa();
       gameLoop.destroy();
       inputManager.destroy();
+      pixelCanvas.getParticlePool().clear();
       pixelCanvas.setHero(null);
       pixelCanvas.setCamera(null);
       pixelCanvas.detachCanvas();

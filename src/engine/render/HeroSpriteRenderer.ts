@@ -153,10 +153,11 @@ function resolveHatTokenColor(token: string, palette: HeroSpritePalette): string
 
 function resolveNozzlePortColor(
   mode: HeroThrusterVisualMode,
+  pulse: 0 | 1,
   palette: HeroSpritePalette,
 ): string {
   if (mode === 'boost') {
-    return palette.flameBoost;
+    return pulse === 0 ? palette.flameBoost : palette.flameGold;
   }
   if (mode === 'thrust') {
     return palette.flameGold;
@@ -172,9 +173,10 @@ function paintNozzle(
   x0: number,
   y0: number,
   mode: HeroThrusterVisualMode,
+  pulse: 0 | 1,
   palette: HeroSpritePalette,
 ): void {
-  const port = resolveNozzlePortColor(mode, palette);
+  const port = resolveNozzlePortColor(mode, pulse, palette);
   for (let ny = 0; ny < HERO_NOZZLE_HEIGHT; ny += 1) {
     for (let nx = 0; nx < HERO_NOZZLE_WIDTH; nx += 1) {
       let color = palette.outline;
@@ -207,17 +209,31 @@ function paintNozzleFlame(
     if (pulse === 0) {
       setPixel(grid, x0 + 1, y0, palette.flameTip);
       setPixel(grid, x0 + 2, y0, palette.nozzleLight);
+    } else {
+      setPixel(grid, x0 + 1, y0, palette.nozzleMid);
     }
     return;
   }
-  const core = mode === 'boost' ? palette.flameCore : palette.flameGold;
-  const mid = mode === 'boost' ? palette.flameBoost : palette.flameTip;
-  setPixel(grid, x0 + 1, y0, core);
-  setPixel(grid, x0 + 2, y0, core);
-  setPixel(grid, x0 + 1, y0 + 1, mid);
-  setPixel(grid, x0 + 2, y0 + 1, mid);
-  if (mode === 'boost' || pulse === 1) {
-    setPixel(grid, x0 + 1 + pulse, y0 + 2, mid);
+  if (mode === 'boost') {
+    setPixel(grid, x0 + 1, y0, palette.flameCore);
+    setPixel(grid, x0 + 2, y0, palette.flameCore);
+    setPixel(grid, x0, y0, palette.hatBandLight);
+    setPixel(grid, x0 + 3, y0, palette.flameGold);
+    setPixel(grid, x0 + 1, y0 + 1, palette.flameBoost);
+    setPixel(grid, x0 + 2, y0 + 1, palette.flameGold);
+    setPixel(grid, x0 + 1, y0 + 2, pulse === 0 ? palette.flameBoost : palette.hatBandLight);
+    setPixel(grid, x0 + 2, y0 + 2, pulse === 0 ? palette.flameGold : palette.flameBoost);
+    setPixel(grid, x0 + 1 + pulse, y0 + 3, palette.flameBoost);
+    return;
+  }
+  setPixel(grid, x0 + 1, y0, palette.flameCore);
+  setPixel(grid, x0 + 2, y0, palette.flameCore);
+  setPixel(grid, x0 + 1, y0 + 1, palette.flameGold);
+  setPixel(grid, x0 + 2, y0 + 1, palette.flameGold);
+  if (pulse === 1) {
+    setPixel(grid, x0 + 1, y0 + 2, palette.flameTip);
+  } else {
+    setPixel(grid, x0 + 2, y0 + 2, palette.flameTip);
   }
 }
 
@@ -299,8 +315,8 @@ export function buildHeroPixelGrid(
   }
 
   const nozzleY = NOZZLE_TOP + spec.bobOffsetY;
-  paintNozzle(grid, LEFT_NOZZLE_X, nozzleY, spec.thrusterMode, palette);
-  paintNozzle(grid, RIGHT_NOZZLE_X, nozzleY, spec.thrusterMode, palette);
+  paintNozzle(grid, LEFT_NOZZLE_X, nozzleY, spec.thrusterMode, spec.flamePulse, palette);
+  paintNozzle(grid, RIGHT_NOZZLE_X, nozzleY, spec.thrusterMode, spec.flamePulse, palette);
   paintNozzleFlame(grid, LEFT_NOZZLE_X, nozzleY + HERO_NOZZLE_HEIGHT, spec.thrusterMode, spec.flamePulse, palette);
   paintNozzleFlame(grid, RIGHT_NOZZLE_X, nozzleY + HERO_NOZZLE_HEIGHT, spec.thrusterMode, spec.flamePulse, palette);
 
@@ -406,13 +422,23 @@ export class HeroSpriteRenderer {
     options: HeroSpriteDrawOptions = {},
   ): void {
     const tickCount = Math.max(0, Math.floor(options.tickCount ?? 0));
-    const bobCycle = Math.floor(tickCount / 10) % 4;
+    const thrusterMode = options.thrusterMode ?? resolveHeroThrusterMode(options.state);
+    const bobDivisor =
+      thrusterMode === 'boost'
+        ? 4
+        : thrusterMode === 'thrust'
+          ? 5
+          : thrusterMode === 'sputter'
+            ? 6
+            : 10;
+    const pulseDivisor = thrusterMode === 'boost' ? 3 : 4;
+    const bobCycle = Math.floor(tickCount / bobDivisor) % 4;
     const spec: HeroSpriteFrameSpec = {
       facing: options.facing ?? 1,
       hasHat: options.hasHat ?? true,
       bobOffsetY: bobCycle === 1 || bobCycle === 2 ? 1 : 0,
-      thrusterMode: options.thrusterMode ?? resolveHeroThrusterMode(options.state),
-      flamePulse: Math.floor(tickCount / 4) % 2 === 0 ? 0 : 1,
+      thrusterMode,
+      flamePulse: Math.floor(tickCount / pulseDivisor) % 2 === 0 ? 0 : 1,
       hitFlash: Boolean(options.hitFlash),
     };
     const frame = this.getFrameCanvas(spec);

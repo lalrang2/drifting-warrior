@@ -2,12 +2,13 @@ import type { UserSettings } from '../../data/schemas';
 import { TILE_SIZE, VIRTUAL_HEIGHT, VIRTUAL_WIDTH } from '../../ui/theme';
 import type { Camera, CameraSnapshot } from '../core/Camera';
 import type { HeroEntity } from '../entities/HeroEntity';
-import { HeroSpriteRenderer } from './HeroSpriteRenderer';
+import { HERO_PALETTE, HeroSpriteRenderer } from './HeroSpriteRenderer';
 import {
   LOW_CROWN_PARALLAX_PALETTE,
   ParallaxRenderer,
 } from './ParallaxRenderer';
 import type { ParallaxLayerOffsets } from './ParallaxRenderer';
+import { ParticlePool, computeHeroNozzlePositions } from './ParticlePool';
 
 export const LOW_CROWN_WORLD_WIDTH = 60 * TILE_SIZE;
 export const LOW_CROWN_WORLD_HEIGHT = VIRTUAL_HEIGHT;
@@ -206,6 +207,35 @@ function drawRegimeCheckpointPillar(
   ctx.fillRect(x + width - 6, y + 32, 2, 2);
 }
 
+function drawNozzleFlareGlow(
+  ctx: CanvasRenderingContext2D,
+  hero: HeroEntity,
+  mode: 'thrust' | 'boost',
+): void {
+  const nozzles = computeHeroNozzlePositions(hero);
+  const pts = [nozzles.left, nozzles.right];
+  ctx.save();
+  ctx.imageSmoothingEnabled = false;
+  for (let i = 0; i < pts.length; i += 1) {
+    const nx = snapPixelCoord(pts[i].x);
+    const ny = snapPixelCoord(pts[i].y);
+    if (mode === 'boost') {
+      ctx.globalAlpha = 0.34;
+      ctx.fillStyle = HERO_PALETTE.flameBoost;
+      ctx.fillRect(nx - 2, ny - 1, 5, 5);
+      ctx.fillRect(nx - 1, ny - 2, 3, 7);
+      ctx.globalAlpha = 0.48;
+      ctx.fillStyle = HERO_PALETTE.flameGold;
+      ctx.fillRect(nx - 1, ny, 3, 3);
+    } else {
+      ctx.globalAlpha = 0.32;
+      ctx.fillStyle = HERO_PALETTE.flameGold;
+      ctx.fillRect(nx - 1, ny - 1, 3, 3);
+    }
+  }
+  ctx.restore();
+}
+
 function createLowCrownWorldCanvas(): HTMLCanvasElement | null {
   if (typeof document === 'undefined') {
     return null;
@@ -258,6 +288,7 @@ export class PixelCanvas {
   private worldCanvas: HTMLCanvasElement | null = null;
   private readonly parallaxRenderer: ParallaxRenderer;
   private readonly heroSpriteRenderer: HeroSpriteRenderer;
+  private readonly particlePool: ParticlePool;
   private activeCamera: Camera | null = null;
   private activeHero: HeroEntity | null = null;
   private lastDrawState: CameraDrawState = {
@@ -278,6 +309,7 @@ export class PixelCanvas {
   constructor(canvas?: HTMLCanvasElement | null) {
     this.parallaxRenderer = new ParallaxRenderer();
     this.heroSpriteRenderer = new HeroSpriteRenderer();
+    this.particlePool = new ParticlePool();
     if (canvas) {
       this.attachCanvas(canvas);
     }
@@ -314,6 +346,10 @@ export class PixelCanvas {
 
   public getHeroSpriteRenderer(): HeroSpriteRenderer {
     return this.heroSpriteRenderer;
+  }
+
+  public getParticlePool(): ParticlePool {
+    return this.particlePool;
   }
 
   public getParallaxOffsets(
@@ -469,6 +505,9 @@ export class PixelCanvas {
         ctx.restore();
       }
     }
+    if (render.thrusterMode === 'boost' || render.thrusterMode === 'thrust') {
+      drawNozzleFlareGlow(ctx, hero, render.thrusterMode);
+    }
     this.heroSpriteRenderer.drawHero(
       ctx,
       render.drawCenterX,
@@ -491,10 +530,8 @@ export class PixelCanvas {
     const resolvedDrawState = this.resolveCameraDrawState(camera);
     const resolvedHero = hero === undefined ? this.activeHero : hero;
 
-    // Layers 0-3 (0.05x, 0.15x, 0.35x, 0.65x) aerial-perspective parallax vistas
     this.parallaxRenderer.renderBackdropLayers(ctx, resolvedDrawState, elapsedSec);
 
-    // Layer 4+ (1.0x) gameplay foreground & entities
     this.withCameraTransform((worldCtx) => {
       if (this.worldCanvas) {
         worldCtx.drawImage(this.worldCanvas, 0, 0);
@@ -533,6 +570,8 @@ export class PixelCanvas {
       if (resolvedHero) {
         this.drawHeroEntity(worldCtx, resolvedHero);
       }
+
+      this.particlePool.render(worldCtx);
 
       worldCtx.fillStyle = LOW_CROWN_PALETTE.ambientGlow;
       for (let i = 0; i < 14; i += 1) {

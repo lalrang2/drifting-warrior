@@ -171,7 +171,7 @@ export type {
   PlayerControllerStepResult,
   PlayerFlightInput,
 } from './physics/PlayerController';
-export { 
+export {
   HERO_BODY_HEIGHT,
   HERO_BODY_WIDTH,
   HERO_HAT_HEIGHT,
@@ -215,6 +215,23 @@ export type {
   ParallaxPaletteConfig,
   ParallaxRendererOptions,
 } from './render/ParallaxRenderer';
+export {
+  HERO_LEFT_NOZZLE_OFFSET_X,
+  HERO_NOZZLE_OFFSET_Y,
+  HERO_RIGHT_NOZZLE_OFFSET_X,
+  MAX_PARTICLE_POOL_SIZE,
+  ParticlePool,
+  computeHeroNozzlePositions,
+  createParticlePool,
+} from './render/ParticlePool';
+export type {
+  HeroNozzlePositions,
+  Particle,
+  ParticleKind,
+  ParticlePoolSnapshot,
+  ParticleShape,
+  ParticleSpawnOptions,
+} from './render/ParticlePool';
 export {
   LOW_CROWN_PALETTE,
   LOW_CROWN_WORLD_HEIGHT,

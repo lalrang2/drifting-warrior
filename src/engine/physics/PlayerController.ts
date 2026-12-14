@@ -254,6 +254,7 @@ export class PlayerController {
 
     this.hero.setPosition(x, y);
     this.hero.setVelocity(vx, vy);
+    this.hero.setThrustDirection(isThrusting ? dirX : 0, isThrusting ? dirY : 0);
     this.hero.setMovementState(nextState);
 
     if (nextState !== previousState) {
