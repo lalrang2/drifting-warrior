@@ -138,7 +138,8 @@ export function App() {
       onUpdate: (dt) => {
         if (inputManager.isActionJustPressed('pause')) {
           gameLoop.pause('user');
-          inputManager.endStep();
+          inputManager.clearBufferedAction();
+          inputManager.endStep(0);
           return;
         }
 
@@ -165,14 +166,14 @@ export function App() {
         const targetX = anchorCenterX + Math.sin(t * panFreq) * panAmp;
         const targetVx = Math.cos(t * panFreq) * panAmp * panFreq;
         camera.update({ x: targetX, y: anchorCenterY, vx: targetVx, vy: 0 }, dt);
-        inputManager.endStep();
+        inputManager.endStep(dt);
       },
       onRender: (_alpha, _fps, paused) => {
         if (paused) {
           if (inputManager.isActionJustPressed('pause')) {
             gameLoop.resume('user');
           }
-          inputManager.endStep();
+          inputManager.endStep(0);
         }
         pixelCanvas.renderBaselineScene(
           gameLoop.getTickCount(),
@@ -233,7 +234,7 @@ export function App() {
       gameLoop.destroy();
       inputManager.destroy();
       pixelCanvas.setCamera(null);
-      pixelCanvas.detachCanvas();;
+      pixelCanvas.detachCanvas();
     };
   }, []);
 

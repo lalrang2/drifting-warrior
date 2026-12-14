@@ -73,6 +73,17 @@ export type {
   MouseButtonToken,
 } from './core/InputBindings';
 export {
+  DEFAULT_BUFFERED_ACTIONS,
+  INPUT_BUFFER_WINDOW_MS,
+  INPUT_BUFFER_WINDOW_SEC,
+  InputBuffer,
+  createInputBuffer,
+} from './core/InputBuffer';
+export type {
+  InputBufferOptions,
+  InputBufferSnapshot,
+} from './core/InputBuffer';
+export {
   InputManager,
   createInputManager,
 } from './core/InputManager';
@@ -82,6 +93,22 @@ export type {
   PointerCoordinates,
 } from './core/InputManager';
 export {
+  DEFAULT_ANALOG_DEADZONE,
+  VECTOR_ZERO_EPSILON,
+  computeAimDirection,
+  computeThrustVector,
+  normalizeAnalogStick,
+  normalizeVector2D,
+  resolveDigitalAxes,
+  sanitizeAxis,
+} from './core/InputVector';
+export type {
+  DigitalMoveInput,
+  InputVectorResult,
+  ThrustVectorInput,
+  Vector2,
+} from './core/InputVector';
+export { 
   QaBridge,
   attachQaBridge,
   engineQaBridge,

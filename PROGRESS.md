@@ -15,7 +15,7 @@
 - [x] M007: Unified InputManager (Keyboard & Mouse) — src/engine/core/InputManager.ts with locked PC controls (WASD/Arrows, Space, Shift, Right-Click/E, Left-Click/J, F, Escape, prevent contextmenu on canvas).
 - [x] M007.2: Create src/engine/core/InputManager.ts with keyboard, mouse button, mouse wheel, pointer virtual-canvas coordinate tracking, canvas contextmenu prevention, and blur key-clearing.
 - [x] M007.3: Export InputManager and InputBindings from src/engine/index.ts and wire InputManager into src/App.tsx.
-- [ ] M008: 120ms Input Buffering & Safe Vector Norm — 120ms action input buffer for jump/hat/interact and normalized 2D thrust vector with zero-vector guard against opposing-key NaN.
+- [x] M008: 120ms Input Buffering & Safe Vector Norm — 120ms action input buffer for jump/hat/interact and normalized 2D thrust vector with zero-vector guard against opposing-key NaN.
 - [ ] M009: Hero Entity & Shaded Round Sprite — 24x24 round hero (14x14 body, 18x7 wide-brimmed hat, dual thruster nozzles, 3-tone shading, 1px dark-tinted outline) spawned above a solid ground pad.
 - [ ] M010: 360-Degree Floaty Thruster Flight Physics — src/engine/physics/PlayerController.ts with exact Doc 06 constants (thrust 520, boost 860, maxAir 165/245, drag 2.4, flight gravity 55, diagonal normalization) wired to window.__DW_QA__.player.
 - [ ] M011: Thruster Exhaust Particles & Posture Tilt — Visible thruster flame particles, boost teal/gold flare, and velocity-tilted hero rendering.

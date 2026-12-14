@@ -1,5 +1,6 @@
 import { VIRTUAL_HEIGHT, VIRTUAL_WIDTH } from '../../ui/theme';
 import type { Camera, CameraSnapshot } from './Camera';
+import { FIXED_TIMESTEP_SEC } from './GameLoop';
 import {
   HOTBAR_ACTIONS,
   INPUT_ACTIONS,
@@ -14,6 +15,15 @@ import {
   saveKeybinds,
 } from './InputBindings';
 import type { InputAction, InputToken, KeybindMap } from './InputBindings';
+import { INPUT_BUFFER_WINDOW_MS, InputBuffer } from './InputBuffer';
+import {
+  DEFAULT_ANALOG_DEADZONE,
+  computeAimDirection,
+  computeThrustVector,
+  resolveDigitalAxes,
+  sanitizeAxis,
+} from './InputVector';
+import type { InputVectorResult, Vector2 } from './InputVector';
 
 export interface PointerCoordinates {
   virtualX: number;
@@ -29,6 +39,8 @@ export interface InputSnapshot {
   heldActions: InputAction[];
   justPressedActions: InputAction[];
   justReleasedActions: InputAction[];
+  bufferedActions: InputAction[];
+  thrustVector: InputVectorResult;
   wheelDeltaX: number;
   wheelDeltaY: number;
   wheelSteps: number;
@@ -45,6 +57,9 @@ export interface InputManagerOptions {
   keybinds?: KeybindMap;
   autoAttach?: boolean;
   persistKeybinds?: boolean;
+  bufferWindowMs?: number;
+  bufferedActions?: readonly InputAction[];
+  now?: () => number;
 }
 
 function clampCoord(value: number, min: number, max: number): number {
@@ -88,6 +103,7 @@ export class InputManager {
   private readonly targetWindow: Window | null;
   private readonly targetDocument: Document | null;
   private readonly persistKeybinds: boolean;
+  private readonly inputBuffer: InputBuffer;
 
   private virtualWidth: number;
   private virtualHeight: number;
@@ -97,6 +113,10 @@ export class InputManager {
   private readonly heldTokens = new Set<InputToken>();
   private readonly justPressedTokens = new Set<InputToken>();
   private readonly justReleasedTokens = new Set<InputToken>();
+
+  private analogAxisX = 0;
+  private analogAxisY = 0;
+  private analogDeadzone = DEFAULT_ANALOG_DEADZONE;
 
   private wheelDeltaX = 0;
   private wheelDeltaY = 0;
@@ -134,6 +154,11 @@ export class InputManager {
       ? sanitizeKeybindMap(options.keybinds)
       : loadSavedKeybinds();
     this.tokenActionLookup = buildTokenActionLookup(this.keybinds);
+    this.inputBuffer = new InputBuffer({
+      bufferWindowMs: options.bufferWindowMs ?? INPUT_BUFFER_WINDOW_MS,
+      bufferedActions: options.bufferedActions,
+      now: options.now,
+    });
 
     this.pointer = {
       virtualX: this.virtualWidth * 0.5,
@@ -244,6 +269,97 @@ export class InputManager {
     return this.tokenActionLookup.get(token) ?? [];
   }
 
+  public getInputBuffer(): InputBuffer {
+    return this.inputBuffer;
+  }
+
+  public bufferAction(action: InputAction, customWindowMs?: number): void {
+    this.inputBuffer.record(action, customWindowMs);
+  }
+
+  public isActionBuffered(action: InputAction): boolean {
+    return this.inputBuffer.has(action);
+  }
+
+  public hasBufferedAction(action: InputAction): boolean {
+    return this.inputBuffer.has(action);
+  }
+
+  public getBufferedActionRemainingMs(action: InputAction): number {
+    return this.inputBuffer.getRemainingMs(action);
+  }
+
+  public consumeBufferedAction(action: InputAction): boolean {
+    return this.inputBuffer.consume(action);
+  }
+
+  public clearBufferedAction(action?: InputAction): void {
+    this.inputBuffer.clear(action);
+  }
+
+  public setAnalogMoveAxes(
+    x: number,
+    y: number,
+    deadzone = this.analogDeadzone,
+  ): void {
+    this.analogAxisX = sanitizeAxis(x);
+    this.analogAxisY = sanitizeAxis(y);
+    if (typeof deadzone === 'number' && Number.isFinite(deadzone)) {
+      this.analogDeadzone = Math.max(0, Math.min(0.95, deadzone));
+    }
+  }
+
+  public clearAnalogMoveAxes(): void {
+    this.analogAxisX = 0;
+    this.analogAxisY = 0;
+  }
+
+  public getMoveAxes(): Vector2 {
+    return resolveDigitalAxes({
+      left: this.isActionHeld('moveLeft'),
+      right: this.isActionHeld('moveRight'),
+      up: this.isActionHeld('moveUp'),
+      down: this.isActionHeld('moveDown'),
+    });
+  }
+
+  public getThrustVector(): InputVectorResult {
+    return computeThrustVector({
+      left: this.isActionHeld('moveLeft'),
+      right: this.isActionHeld('moveRight'),
+      up: this.isActionHeld('moveUp'),
+      down: this.isActionHeld('moveDown'),
+      analogX: this.analogAxisX,
+      analogY: this.analogAxisY,
+      analogDeadzone: this.analogDeadzone,
+    });
+  }
+
+  public getNormalizedThrustVector(): Vector2 {
+    const thrust = this.getThrustVector();
+    return { x: thrust.x, y: thrust.y };
+  }
+
+  public getAimDirection(
+    originX: number,
+    originY: number,
+    fallbackX = 1,
+    fallbackY = 0,
+    camera?: Camera | CameraSnapshot,
+  ): Vector2 {
+    const target = camera
+      ? this.getPointerWorld(camera)
+      : { x: this.pointer.virtualX, y: this.pointer.virtualY };
+    return computeAimDirection(
+      originX,
+      originY,
+      target.x,
+      target.y,
+      fallbackX,
+      fallbackY,
+    );
+  }
+
   public setTokenState(token: InputToken, pressed: boolean): void {
     if (pressed) {
       this.pressToken(token);
@@ -313,6 +429,10 @@ export class InputManager {
     return INPUT_ACTIONS.filter((action) => this.isActionJustReleased(action));
   }
 
+  public getBufferedActions(): InputAction[] {
+    return this.inputBuffer.getBufferedActions();
+  }
+
   public getHotbarJustPressedSlot(): number | null {
     for (let i = 0; i < HOTBAR_ACTIONS.length; i += 1) {
       if (this.isActionJustPressed(HOTBAR_ACTIONS[i])) {
@@ -358,6 +478,9 @@ export class InputManager {
     }
     this.heldTokens.clear();
     this.justPressedTokens.clear();
+    this.analogAxisX = 0;
+    this.analogAxisY = 0;
+    this.inputBuffer.clear();
     if (clearStepTransitions) {
       this.justReleasedTokens.clear();
     }
@@ -366,16 +489,17 @@ export class InputManager {
     this.wheelSteps = 0;
   }
 
-  public endStep(): void {
+  public endStep(dtSec: number = FIXED_TIMESTEP_SEC): void {
     this.justPressedTokens.clear();
     this.justReleasedTokens.clear();
     this.wheelDeltaX = 0;
     this.wheelDeltaY = 0;
     this.wheelSteps = 0;
+    this.inputBuffer.advance(dtSec);
   }
 
-  public endFrame(): void {
-    this.endStep();
+  public endFrame(dtSec: number = FIXED_TIMESTEP_SEC): void {
+    this.endStep(dtSec);
   }
 
   public getSnapshot(): InputSnapshot {
@@ -384,6 +508,8 @@ export class InputManager {
       heldActions: this.getHeldActions(),
       justPressedActions: this.getJustPressedActions(),
       justReleasedActions: this.getJustReleasedActions(),
+      bufferedActions: this.getBufferedActions(),
+      thrustVector: this.getThrustVector(),
       wheelDeltaX: this.wheelDeltaX,
       wheelDeltaY: this.wheelDeltaY,
       wheelSteps: this.wheelSteps,
@@ -396,6 +522,12 @@ export class InputManager {
     if (!this.heldTokens.has(token)) {
       this.heldTokens.add(token);
       this.justPressedTokens.add(token);
+      const actions = this.tokenActionLookup.get(token);
+      if (actions) {
+        for (let i = 0; i < actions.length; i += 1) {
+          this.inputBuffer.recordIfBufferable(actions[i]);
+        }
+      }
     }
   }
 
