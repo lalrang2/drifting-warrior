@@ -1,0 +1,424 @@
+import type { PlayerMovementState } from '../../data/schemas';
+
+export const HERO_SPRITE_WIDTH = 24;
+export const HERO_SPRITE_HEIGHT = 24;
+export const HERO_BODY_WIDTH = 14;
+export const HERO_BODY_HEIGHT = 14;
+export const HERO_HAT_WIDTH = 18;
+export const HERO_HAT_HEIGHT = 7;
+export const HERO_NOZZLE_WIDTH = 4;
+export const HERO_NOZZLE_HEIGHT = 4;
+
+export type HeroFacing = 1 | -1;
+export type HeroThrusterVisualMode = 'off' | 'thrust' | 'boost' | 'sputter';
+export type HeroPixelGrid = Array<Array<string | null>>;
+
+export interface HeroSpritePalette {
+  outline: string;
+  faceMask: string;
+  hatLight: string;
+  hatMid: string;
+  hatShadow: string;
+  hatBandLight: string;
+  hatBandMid: string;
+  hatBandShadow: string;
+  bodyLight: string;
+  bodyMid: string;
+  bodyShadow: string;
+  bodyDeep: string;
+  scarfLight: string;
+  scarfMid: string;
+  scarfShadow: string;
+  nozzleLight: string;
+  nozzleMid: string;
+  nozzleShadow: string;
+  eyeGlow: string;
+  eyeAmber: string;
+  flameCore: string;
+  flameGold: string;
+  flameBoost: string;
+  flameTip: string;
+}
+
+export const HERO_PALETTE: Readonly<HeroSpritePalette> = {
+  outline: '#1A1E33',
+  faceMask: '#212744',
+  hatLight: '#F6E7CB',
+  hatMid: '#D8C7A8',
+  hatShadow: '#9E8C6C',
+  hatBandLight: '#90E0EF',
+  hatBandMid: '#5CA4A9',
+  hatBandShadow: '#2D5D7B',
+  bodyLight: '#90E0EF',
+  bodyMid: '#48CAE4',
+  bodyShadow: '#2D5D7B',
+  bodyDeep: '#213B59',
+  scarfLight: '#F2CC8F',
+  scarfMid: '#E07A5F',
+  scarfShadow: '#A44A3F',
+  nozzleLight: '#A8B2D1',
+  nozzleMid: '#4F5D75',
+  nozzleShadow: '#343E54',
+  eyeGlow: '#FFF3B0',
+  eyeAmber: '#FFD166',
+  flameCore: '#F6E7CB',
+  flameGold: '#FFD166',
+  flameBoost: '#48CAE4',
+  flameTip: '#E07A5F',
+};
+
+export interface HeroSpriteFrameSpec {
+  facing: HeroFacing;
+  hasHat: boolean;
+  bobOffsetY: 0 | 1;
+  thrusterMode: HeroThrusterVisualMode;
+  flamePulse: 0 | 1;
+  hitFlash: boolean;
+}
+
+export interface HeroSpriteDrawOptions {
+  facing?: HeroFacing;
+  hasHat?: boolean;
+  state?: PlayerMovementState;
+  thrusterMode?: HeroThrusterVisualMode;
+  tickCount?: number;
+  scaleX?: number;
+  scaleY?: number;
+  tiltRad?: number;
+  hitFlash?: boolean;
+}
+
+const HAT_PATTERN: readonly string[] = [
+  '......OOOOOO......',
+  '.....O112233O.....',
+  '....O11222233O....',
+  '...OAAABBBBCCCO...',
+  '.OO111122222233OO.',
+  'O1122222222223333O',
+  '.OOOOOOOOOOOOOOOO.',
+];
+
+const BODY_LEFT = 5;
+const BODY_TOP = 8;
+const HAT_LEFT = 3;
+const HAT_TOP = 2;
+const LEFT_NOZZLE_X = 2;
+const RIGHT_NOZZLE_X = 18;
+const NOZZLE_TOP = 16;
+
+function setPixel(grid: HeroPixelGrid, x: number, y: number, color: string): void {
+  if (x >= 0 && x < HERO_SPRITE_WIDTH && y >= 0 && y < HERO_SPRITE_HEIGHT) {
+    grid[y][x] = color;
+  }
+}
+
+function isInRoundBodyMask(rx: number, ry: number): boolean {
+  if (rx < 0 || rx >= HERO_BODY_WIDTH || ry < 0 || ry >= HERO_BODY_HEIGHT) {
+    return false;
+  }
+  const dx = rx - 6.5;
+  const dy = ry - 6.5;
+  return dx * dx + dy * dy <= 50.0;
+}
+
+function isBodyOutlineCell(rx: number, ry: number): boolean {
+  return (
+    !isInRoundBodyMask(rx - 1, ry) ||
+    !isInRoundBodyMask(rx + 1, ry) ||
+    !isInRoundBodyMask(rx, ry - 1) ||
+    !isInRoundBodyMask(rx, ry + 1)
+  );
+}
+
+function resolveHatTokenColor(token: string, palette: HeroSpritePalette): string | null {
+  switch (token) {
+    case 'O':
+      return palette.outline;
+    case '1':
+      return palette.hatLight;
+    case '2':
+      return palette.hatMid;
+    case '3':
+      return palette.hatShadow;
+    case 'A':
+      return palette.hatBandLight;
+    case 'B':
+      return palette.hatBandMid;
+    case 'C':
+      return palette.hatBandShadow;
+    default:
+      return null;
+  }
+}
+
+function resolveNozzlePortColor(
+  mode: HeroThrusterVisualMode,
+  palette: HeroSpritePalette,
+): string {
+  if (mode === 'boost') {
+    return palette.flameBoost;
+  }
+  if (mode === 'thrust') {
+    return palette.flameGold;
+  }
+  if (mode === 'sputter') {
+    return palette.flameTip;
+  }
+  return palette.nozzleShadow;
+}
+
+function paintNozzle(
+  grid: HeroPixelGrid,
+  x0: number,
+  y0: number,
+  mode: HeroThrusterVisualMode,
+  palette: HeroSpritePalette,
+): void {
+  const port = resolveNozzlePortColor(mode, palette);
+  for (let ny = 0; ny < HERO_NOZZLE_HEIGHT; ny += 1) {
+    for (let nx = 0; nx < HERO_NOZZLE_WIDTH; nx += 1) {
+      let color = palette.outline;
+      if (ny === 1 && nx === 1) {
+        color = palette.nozzleLight;
+      } else if ((ny === 1 && nx === 2) || (ny === 2 && nx === 1)) {
+        color = palette.nozzleMid;
+      } else if (ny === 2 && nx === 2) {
+        color = palette.nozzleShadow;
+      } else if (ny === 3 && (nx === 1 || nx === 2)) {
+        color = port;
+      }
+      setPixel(grid, x0 + nx, y0 + ny, color);
+    }
+  }
+}
+
+function paintNozzleFlame(
+  grid: HeroPixelGrid,
+  x0: number,
+  y0: number,
+  mode: HeroThrusterVisualMode,
+  pulse: 0 | 1,
+  palette: HeroSpritePalette,
+): void {
+  if (mode === 'off') {
+    return;
+  }
+  if (mode === 'sputter') {
+    if (pulse === 0) {
+      setPixel(grid, x0 + 1, y0, palette.flameTip);
+      setPixel(grid, x0 + 2, y0, palette.nozzleLight);
+    }
+    return;
+  }
+  const core = mode === 'boost' ? palette.flameCore : palette.flameGold;
+  const mid = mode === 'boost' ? palette.flameBoost : palette.flameTip;
+  setPixel(grid, x0 + 1, y0, core);
+  setPixel(grid, x0 + 2, y0, core);
+  setPixel(grid, x0 + 1, y0 + 1, mid);
+  setPixel(grid, x0 + 2, y0 + 1, mid);
+  if (mode === 'boost' || pulse === 1) {
+    setPixel(grid, x0 + 1 + pulse, y0 + 2, mid);
+  }
+}
+
+export function resolveHeroThrusterMode(state?: PlayerMovementState): HeroThrusterVisualMode {
+  switch (state) {
+    case 'AirborneBoost':
+    case 'AirDash':
+      return 'boost';
+    case 'AirborneThrust':
+    case 'AirborneDrift':
+    case 'GroundJump':
+      return 'thrust';
+    case 'StaminaFall':
+      return 'sputter';
+    default:
+      return 'off';
+  }
+}
+
+export function buildHeroPixelGrid(
+  spec: HeroSpriteFrameSpec,
+  palette: HeroSpritePalette = HERO_PALETTE,
+): HeroPixelGrid {
+  const grid: HeroPixelGrid = Array.from({ length: HERO_SPRITE_HEIGHT }, () =>
+    Array<string | null>(HERO_SPRITE_WIDTH).fill(null),
+  );
+  const bodyY = BODY_TOP + spec.bobOffsetY;
+  const visorLeft = spec.facing === 1 ? 4 : 2;
+  const visorRight = visorLeft + 7;
+  const eyeLeftX = spec.facing === 1 ? 6 : 4;
+  const eyeRightX = spec.facing === 1 ? 9 : 7;
+
+  for (let ry = 0; ry < HERO_BODY_HEIGHT; ry += 1) {
+    for (let rx = 0; rx < HERO_BODY_WIDTH; rx += 1) {
+      if (!isInRoundBodyMask(rx, ry)) {
+        continue;
+      }
+      let color: string;
+      if (isBodyOutlineCell(rx, ry)) {
+        color = palette.outline;
+      } else if (
+        ry >= 2 &&
+        ry <= 5 &&
+        rx >= visorLeft &&
+        rx <= visorRight &&
+        !((ry === 2 || ry === 5) && (rx === visorLeft || rx === visorRight))
+      ) {
+        if ((rx === eyeLeftX || rx === eyeRightX) && (ry === 3 || ry === 4)) {
+          color = ry === 3 ? palette.eyeGlow : palette.eyeAmber;
+        } else {
+          color = palette.faceMask;
+        }
+      } else if (ry === 6 || ry === 7) {
+        const scarfScore = rx * 0.7 + ry * 0.5;
+        if (ry === 6 && scarfScore < 8.0) {
+          color = palette.scarfLight;
+        } else if (ry === 6 || rx < 5) {
+          color = palette.scarfMid;
+        } else {
+          color = palette.scarfShadow;
+        }
+      } else {
+        const lightDot = (rx - 6.5) * -0.7 - (ry - 6.5) * 0.7;
+        if (lightDot > 2.2) {
+          color = palette.bodyLight;
+        } else if (lightDot > -1.4) {
+          color = palette.bodyMid;
+        } else if (lightDot > -4.6) {
+          color = palette.bodyShadow;
+        } else {
+          color = palette.bodyDeep;
+        }
+      }
+      if (spec.hitFlash && color !== palette.outline) {
+        color = palette.hatLight;
+      }
+      setPixel(grid, BODY_LEFT + rx, bodyY + ry, color);
+    }
+  }
+
+  const nozzleY = NOZZLE_TOP + spec.bobOffsetY;
+  paintNozzle(grid, LEFT_NOZZLE_X, nozzleY, spec.thrusterMode, palette);
+  paintNozzle(grid, RIGHT_NOZZLE_X, nozzleY, spec.thrusterMode, palette);
+  paintNozzleFlame(grid, LEFT_NOZZLE_X, nozzleY + HERO_NOZZLE_HEIGHT, spec.thrusterMode, spec.flamePulse, palette);
+  paintNozzleFlame(grid, RIGHT_NOZZLE_X, nozzleY + HERO_NOZZLE_HEIGHT, spec.thrusterMode, spec.flamePulse, palette);
+
+  if (spec.hasHat) {
+    const hatY = HAT_TOP + spec.bobOffsetY;
+    for (let hy = 0; hy < HERO_HAT_HEIGHT; hy += 1) {
+      const row = HAT_PATTERN[hy];
+      for (let hx = 0; hx < HERO_HAT_WIDTH; hx += 1) {
+        const color = resolveHatTokenColor(row.charAt(hx), palette);
+        if (color) {
+          setPixel(
+            grid,
+            HAT_LEFT + hx,
+            hatY + hy,
+            spec.hitFlash && color !== palette.outline ? palette.hatLight : color,
+          );
+        }
+      }
+    }
+  }
+
+  return grid;
+}
+
+export class HeroSpriteRenderer {
+  private readonly palette: HeroSpritePalette;
+  private readonly frameCache = new Map<string, HTMLCanvasElement>();
+
+  constructor(palette: HeroSpritePalette = HERO_PALETTE) {
+    this.palette = { ...palette };
+  }
+
+  public getPalette(): HeroSpritePalette {
+    return { ...this.palette };
+  }
+
+  public getCachedFrameCount(): number {
+    return this.frameCache.size;
+  }
+
+  public getFrameCanvas(spec: HeroSpriteFrameSpec): HTMLCanvasElement | null {
+    if (typeof document === 'undefined') {
+      return null;
+    }
+    const key = `${spec.facing}:${spec.hasHat ? 1 : 0}:${spec.bobOffsetY}:${spec.thrusterMode}:${spec.flamePulse}:${spec.hitFlash ? 1 : 0}`;
+    const cached = this.frameCache.get(key);
+    if (cached) {
+      return cached;
+    }
+    const canvas = document.createElement('canvas');
+    canvas.width = HERO_SPRITE_WIDTH;
+    canvas.height = HERO_SPRITE_HEIGHT;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) {
+      return null;
+    }
+    ctx.imageSmoothingEnabled = false;
+    const grid = buildHeroPixelGrid(spec, this.palette);
+    for (let y = 0; y < HERO_SPRITE_HEIGHT; y += 1) {
+      for (let x = 0; x < HERO_SPRITE_WIDTH; x += 1) {
+        const color = grid[y][x];
+        if (color) {
+          ctx.fillStyle = color;
+          ctx.fillRect(x, y, 1, 1);
+        }
+      }
+    }
+    this.frameCache.set(key, canvas);
+    return canvas;
+  }
+
+  public drawHero(
+    ctx: CanvasRenderingContext2D,
+    centerX: number,
+    centerY: number,
+    options: HeroSpriteDrawOptions = {},
+  ): void {
+    const tickCount = Math.max(0, Math.floor(options.tickCount ?? 0));
+    const bobCycle = Math.floor(tickCount / 10) % 4;
+    const spec: HeroSpriteFrameSpec = {
+      facing: options.facing ?? 1,
+      hasHat: options.hasHat ?? true,
+      bobOffsetY: bobCycle === 1 || bobCycle === 2 ? 1 : 0,
+      thrusterMode: options.thrusterMode ?? resolveHeroThrusterMode(options.state),
+      flamePulse: Math.floor(tickCount / 4) % 2 === 0 ? 0 : 1,
+      hitFlash: Boolean(options.hitFlash),
+    };
+    const frame = this.getFrameCanvas(spec);
+    if (!frame) {
+      return;
+    }
+    const snapX = Math.round(Number.isFinite(centerX) ? centerX : 0);
+    const snapY = Math.round(Number.isFinite(centerY) ? centerY : 0);
+    const scaleX = options.scaleX ?? 1;
+    const scaleY = options.scaleY ?? 1;
+    const tiltRad = options.tiltRad ?? 0;
+
+    ctx.imageSmoothingEnabled = false;
+    if (scaleX === 1 && scaleY === 1 && tiltRad === 0) {
+      ctx.drawImage(frame, snapX - HERO_SPRITE_WIDTH / 2, snapY - HERO_SPRITE_HEIGHT / 2);
+      return;
+    }
+    ctx.save();
+    ctx.translate(snapX, snapY);
+    if (tiltRad !== 0) {
+      ctx.rotate(tiltRad);
+    }
+    if (scaleX !== 1 || scaleY !== 1) {
+      ctx.scale(scaleX, scaleY);
+    }
+    ctx.imageSmoothingEnabled = false;
+    ctx.drawImage(frame, -HERO_SPRITE_WIDTH / 2, -HERO_SPRITE_HEIGHT / 2);
+    ctx.restore();
+  }
+}
+
+export function createHeroSpriteRenderer(
+  palette?: HeroSpritePalette,
+): HeroSpriteRenderer {
+  return new HeroSpriteRenderer(palette);
+}
