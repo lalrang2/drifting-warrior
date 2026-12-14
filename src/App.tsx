@@ -11,6 +11,7 @@ import {
   createDefaultLowCrownHero,
   createGameLoop,
   createInputManager,
+  createPlayerController,
   engineEventBus,
   engineQaBridge,
 } from './engine';
@@ -106,6 +107,10 @@ export function App() {
       LOW_CROWN_WORLD_HEIGHT,
     );
     const heroEntity = createDefaultLowCrownHero();
+    const playerController = createPlayerController({
+      hero: heroEntity,
+      worldBounds,
+    });
     const camera = createCamera({
       viewportWidth: VIRTUAL_WIDTH,
       viewportHeight: VIRTUAL_HEIGHT,
@@ -161,6 +166,7 @@ export function App() {
           }
         }
 
+        playerController.update(inputManager, dt);
         heroEntity.updateRenderState(dt);
         camera.update(heroEntity.getCameraTarget(), dt);
         inputManager.endStep(dt);
@@ -191,7 +197,7 @@ export function App() {
       getPixelScale: () => latestMetrics.integerScale,
       getImageSmoothingEnabled: () => pixelCanvas.isImageSmoothingEnabled(),
       getCamera: () => camera.getSnapshot(),
-      getPlayer: () => heroEntity.getQaSnapshot(),
+      getPlayer: () => playerController.getSnapshot(),
       getWorldBounds: () => ({
         width: worldBounds.maxX - worldBounds.minX,
         height: worldBounds.maxY - worldBounds.minY,
@@ -226,7 +232,7 @@ export function App() {
     gameLoop.start();
 
     return () => {
-      window.clearInterval(hudTimer);
+      window.clearInterval(hudTimer); 
       unsubPause();
       window.removeEventListener('resize', handleResize);
       unregisterQa();

@@ -19,7 +19,7 @@
 - [x] M009: Hero Entity & Shaded Round Sprite — 24x24 round hero (14x14 body, 18x7 wide-brimmed hat, dual thruster nozzles, 3-tone shading, 1px dark-tinted outline) spawned above a solid ground pad.
 - [x] M009.2: M009.2: Create src/engine/entities/HeroEntity.ts with 12x14 hitbox, solid ground pad definition, and hero spawn/render state.
 - [x] M009.3: M009.3: Export HeroSpriteRenderer and HeroEntity from src/engine/index.ts, render the 24x24 hero above the Low Crown ground pad in PixelCanvas, and wire into App.tsx and QaBridge.
-- [ ] M010: 360-Degree Floaty Thruster Flight Physics — src/engine/physics/PlayerController.ts with exact Doc 06 constants (thrust 520, boost 860, maxAir 165/245, drag 2.4, flight gravity 55, diagonal normalization) wired to window.__DW_QA__.player.
+- [x] M010: 360-Degree Floaty Thruster Flight Physics — src/engine/physics/PlayerController.ts with exact Doc 06 constants (thrust 520, boost 860, maxAir 165/245, drag 2.4, flight gravity 55, diagonal normalization) wired to window.__DW_QA__.player.
 - [ ] M011: Thruster Exhaust Particles & Posture Tilt — Visible thruster flame particles, boost teal/gold flare, and velocity-tilted hero rendering.
 - [ ] M012: Thruster Stamina Pool & Drain — 0-100 stamina pool (hover 14/s, thrust 20/s, boost 38/s), <25 amber warning pulse, and window.__DW_QA__.setStaminaForTest().
 - [ ] M013: Stamina Depletion & StaminaFall Gravity — At stamina <= 0 enter StaminaFall lock (isStaminaLocked=true), full gravity 720 (terminal 340), responsive horizontal air steering 280, sputtering smoke.

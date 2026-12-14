@@ -153,6 +153,25 @@ export type {
   SolidGroundPad,
 } from './entities/HeroEntity';
 export {
+  FLIGHT_AIR_DRAG,
+  FLIGHT_BOOST_ACCEL,
+  FLIGHT_GRAVITY,
+  FLIGHT_MAX_AIR_SPEED,
+  FLIGHT_MAX_BOOST_SPEED,
+  FLIGHT_MICRO_DRIFT_EPSILON,
+  FLIGHT_THRUST_ACCEL,
+  FLIGHT_UPWARD_GRAVITY_CUTOFF,
+  PlayerController,
+  createPlayerController,
+  readFlightInputFromManager,
+} from './physics/PlayerController';
+export type {
+  PlayerClampedEdge,
+  PlayerControllerOptions,
+  PlayerControllerStepResult,
+  PlayerFlightInput,
+} from './physics/PlayerController';
+export { 
   HERO_BODY_HEIGHT,
   HERO_BODY_WIDTH,
   HERO_HAT_HEIGHT,
