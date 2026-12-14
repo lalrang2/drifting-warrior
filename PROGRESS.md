@@ -17,7 +17,7 @@
 - [x] M007.3: Export InputManager and InputBindings from src/engine/index.ts and wire InputManager into src/App.tsx.
 - [x] M008: 120ms Input Buffering & Safe Vector Norm — 120ms action input buffer for jump/hat/interact and normalized 2D thrust vector with zero-vector guard against opposing-key NaN.
 - [x] M009: Hero Entity & Shaded Round Sprite — 24x24 round hero (14x14 body, 18x7 wide-brimmed hat, dual thruster nozzles, 3-tone shading, 1px dark-tinted outline) spawned above a solid ground pad.
-- [ ] M009.2: M009.2: Create src/engine/entities/HeroEntity.ts with 12x14 hitbox, solid ground pad definition, and hero spawn/render state.
+- [x] M009.2: M009.2: Create src/engine/entities/HeroEntity.ts with 12x14 hitbox, solid ground pad definition, and hero spawn/render state.
 - [ ] M009.3: M009.3: Export HeroSpriteRenderer and HeroEntity from src/engine/index.ts, render the 24x24 hero above the Low Crown ground pad in PixelCanvas, and wire into App.tsx and QaBridge.
 - [ ] M010: 360-Degree Floaty Thruster Flight Physics — src/engine/physics/PlayerController.ts with exact Doc 06 constants (thrust 520, boost 860, maxAir 165/245, drag 2.4, flight gravity 55, diagonal normalization) wired to window.__DW_QA__.player.
 - [ ] M011: Thruster Exhaust Particles & Posture Tilt — Visible thruster flame particles, boost teal/gold flare, and velocity-tilted hero rendering.

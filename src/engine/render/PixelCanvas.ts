@@ -1,6 +1,8 @@
 import type { UserSettings } from '../../data/schemas';
 import { TILE_SIZE, VIRTUAL_HEIGHT, VIRTUAL_WIDTH } from '../../ui/theme';
 import type { Camera, CameraSnapshot } from '../core/Camera';
+import type { HeroEntity } from '../entities/HeroEntity';
+import { HeroSpriteRenderer } from './HeroSpriteRenderer';
 import {
   LOW_CROWN_PARALLAX_PALETTE,
   ParallaxRenderer,
@@ -132,7 +134,7 @@ function drawStoneTile(
   const seamOffset = isTopRow ? 8 : (tileCol % 2 === 0 ? 4 : 11);
   ctx.fillRect(px + seamOffset, py + 4, 1, TILE_SIZE - 5);
 
-  if (isTopRow && tileCol >= 27 && tileCol <= 32) {
+  if (isTopRow && tileCol >= 20 && tileCol <= 39) {
     ctx.fillStyle = LOW_CROWN_PALETTE.ancientAccent;
     ctx.fillRect(px + 2, py + 7, TILE_SIZE - 4, 2);
   }
@@ -192,23 +194,23 @@ function createLowCrownWorldCanvas(): HTMLCanvasElement | null {
   ctx.imageSmoothingEnabled = false;
 
   drawRegimeCheckpointPillar(ctx, 114, 226, 28, FLOOR_TOP_Y - 226);
-  drawRegimeCheckpointPillar(ctx, 302, 218, 28, FLOOR_TOP_Y - 218);
+  drawRegimeCheckpointPillar(ctx, 286, 218, 28, FLOOR_TOP_Y - 218);
   drawRegimeCheckpointPillar(ctx, 818, 222, 28, FLOOR_TOP_Y - 222);
 
   ctx.fillStyle = LOW_CROWN_PALETTE.outlineIndigo;
-  ctx.fillRect(628, 228, 34, FLOOR_TOP_Y - 228);
+  ctx.fillRect(646, 228, 34, FLOOR_TOP_Y - 228);
   ctx.fillStyle = LOW_CROWN_PALETTE.terrainShadow;
-  ctx.fillRect(629, 229, 32, FLOOR_TOP_Y - 229);
+  ctx.fillRect(647, 229, 32, FLOOR_TOP_Y - 229);
   ctx.fillStyle = LOW_CROWN_PALETTE.terrainMid;
-  ctx.fillRect(631, 231, 24, FLOOR_TOP_Y - 231);
+  ctx.fillRect(649, 231, 24, FLOOR_TOP_Y - 231);
   ctx.fillStyle = LOW_CROWN_PALETTE.ancientStone;
-  ctx.fillRect(631, 231, 24, 2);
+  ctx.fillRect(649, 231, 24, 2);
   ctx.fillStyle = LOW_CROWN_PALETTE.ancientAccent;
-  ctx.fillRect(635, 242, 16, 2);
+  ctx.fillRect(653, 242, 16, 2);
 
   drawLanternPost(ctx, 192, FLOOR_TOP_Y);
-  drawLanternPost(ctx, 400, FLOOR_TOP_Y);
-  drawLanternPost(ctx, 560, FLOOR_TOP_Y);
+  drawLanternPost(ctx, 384, FLOOR_TOP_Y);
+  drawLanternPost(ctx, 576, FLOOR_TOP_Y);
   drawLanternPost(ctx, 768, FLOOR_TOP_Y);
 
   const cols = LOW_CROWN_WORLD_WIDTH / TILE_SIZE;
@@ -227,6 +229,7 @@ export class PixelCanvas {
   private ctx: CanvasRenderingContext2D | null = null;
   private worldCanvas: HTMLCanvasElement | null = null;
   private readonly parallaxRenderer: ParallaxRenderer;
+  private readonly heroSpriteRenderer: HeroSpriteRenderer;
   private activeCamera: Camera | null = null;
   private lastDrawState: CameraDrawState = {
     x: DEFAULT_CENTER_DRAW_X,
@@ -245,6 +248,7 @@ export class PixelCanvas {
 
   constructor(canvas?: HTMLCanvasElement | null) {
     this.parallaxRenderer = new ParallaxRenderer();
+    this.heroSpriteRenderer = new HeroSpriteRenderer();
     if (canvas) {
       this.attachCanvas(canvas);
     }
@@ -276,6 +280,10 @@ export class PixelCanvas {
 
   public getParallaxRenderer(): ParallaxRenderer {
     return this.parallaxRenderer;
+  }
+
+  public getHeroSpriteRenderer(): HeroSpriteRenderer {
+    return this.heroSpriteRenderer;
   }
 
   public getParallaxOffsets(
@@ -402,10 +410,40 @@ export class PixelCanvas {
     return ctx;
   }
 
+  public drawHeroEntity(ctx: CanvasRenderingContext2D, hero: HeroEntity): void {
+    const render = hero.getRenderState();
+    const floorY = hero.getFloorSurfaceBelow();
+    if (floorY !== null) {
+      const bounds = hero.getHitboxBounds();
+      const heightAboveFloor = Math.max(0, floorY - bounds.bottom);
+      if (heightAboveFloor < 96) {
+        const shadowAlpha = 0.28 * (1 - heightAboveFloor / 96);
+        const shadowWidth = Math.max(4, Math.round(12 - heightAboveFloor * 0.06));
+        ctx.save();
+        ctx.globalAlpha = shadowAlpha;
+        ctx.fillStyle = LOW_CROWN_PALETTE.outlineIndigo;
+        ctx.fillRect(
+          snapPixelCoord(render.drawCenterX - shadowWidth * 0.5),
+          snapPixelCoord(floorY - 1),
+          shadowWidth,
+          2,
+        );
+        ctx.restore();
+      }
+    }
+    this.heroSpriteRenderer.drawHero(
+      ctx,
+      render.drawCenterX,
+      render.drawCenterY,
+      hero.toHeroSpriteDrawOptions(),
+    );
+  }
+
   public renderBaselineScene(
     tickCount: number,
     elapsedSec: number,
     camera?: Camera | CameraSnapshot | null,
+    hero?: HeroEntity | null,
   ): void {
     const ctx = this.ctx;
     if (!ctx) {
@@ -417,7 +455,7 @@ export class PixelCanvas {
     // Layers 0-3 (0.05x, 0.15x, 0.35x, 0.65x) aerial-perspective parallax vistas
     this.parallaxRenderer.renderBackdropLayers(ctx, resolvedDrawState, elapsedSec);
 
-    // Layer 4 (1.0x) gameplay foreground & entities
+    // Layer 4+ (1.0x) gameplay foreground & entities
     this.withCameraTransform((worldCtx) => {
       if (this.worldCanvas) {
         worldCtx.drawImage(this.worldCanvas, 0, 0);
@@ -434,8 +472,8 @@ export class PixelCanvas {
       worldCtx.globalAlpha = glowAlpha;
       worldCtx.fillStyle = LOW_CROWN_PALETTE.ambientGlow;
       worldCtx.fillRect(184, FLOOR_TOP_Y - 41, 17, 17);
-      worldCtx.fillRect(392, FLOOR_TOP_Y - 41, 17, 17);
-      worldCtx.fillRect(552, FLOOR_TOP_Y - 41, 17, 17);
+      worldCtx.fillRect(376, FLOOR_TOP_Y - 41, 17, 17);
+      worldCtx.fillRect(568, FLOOR_TOP_Y - 41, 17, 17);
       worldCtx.fillRect(760, FLOOR_TOP_Y - 41, 17, 17);
       worldCtx.restore();
 
@@ -443,14 +481,18 @@ export class PixelCanvas {
       worldCtx.save();
       worldCtx.globalAlpha = runePulse;
       worldCtx.fillStyle = LOW_CROWN_PALETTE.ancientAccent;
-      worldCtx.fillRect(440, FLOOR_TOP_Y + 7, 80, 2);
+      worldCtx.fillRect(432, FLOOR_TOP_Y + 7, 96, 2);
       worldCtx.restore();
 
       if ((tickCount % 90) < 20) {
         worldCtx.fillStyle = LOW_CROWN_PALETTE.regimeHazard;
         worldCtx.fillRect(126, 253, 4, 2);
-        worldCtx.fillRect(314, 245, 4, 2);
+        worldCtx.fillRect(298, 245, 4, 2);
         worldCtx.fillRect(830, 249, 4, 2);
+      }
+
+      if (hero) {
+        this.drawHeroEntity(worldCtx, hero);
       }
 
       worldCtx.fillStyle = LOW_CROWN_PALETTE.ambientGlow;

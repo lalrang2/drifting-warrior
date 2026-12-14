@@ -8,6 +8,7 @@ import {
   computeIntegerCanvasMetrics,
   createBoundsFromSize,
   createCamera,
+  createDefaultLowCrownHero,
   createGameLoop,
   createInputManager,
   engineEventBus,
@@ -104,14 +105,13 @@ export function App() {
       LOW_CROWN_WORLD_WIDTH,
       LOW_CROWN_WORLD_HEIGHT,
     );
+    const heroEntity = createDefaultLowCrownHero();
     const camera = createCamera({
       viewportWidth: VIRTUAL_WIDTH,
       viewportHeight: VIRTUAL_HEIGHT,
       worldBounds,
     });
-    const anchorCenterX = LOW_CROWN_WORLD_WIDTH * 0.5;
-    const anchorCenterY = LOW_CROWN_WORLD_HEIGHT * 0.5;
-    camera.snapTo({ x: anchorCenterX, y: anchorCenterY, vx: 0, vy: 0 });
+    camera.snapTo(heroEntity.getCameraTarget());
     pixelCanvas.setCamera(camera);
 
     let latestMetrics = pixelCanvas.resizeToViewport(
@@ -160,12 +160,8 @@ export function App() {
           }
         }
 
-        const t = gameLoop.getElapsedSec();
-        const panFreq = 0.45;
-        const panAmp = 88;
-        const targetX = anchorCenterX + Math.sin(t * panFreq) * panAmp;
-        const targetVx = Math.cos(t * panFreq) * panAmp * panFreq;
-        camera.update({ x: targetX, y: anchorCenterY, vx: targetVx, vy: 0 }, dt);
+        heroEntity.updateRenderState(dt);
+        camera.update(heroEntity.getCameraTarget(), dt);
         inputManager.endStep(dt);
       },
       onRender: (_alpha, _fps, paused) => {
@@ -179,6 +175,7 @@ export function App() {
           gameLoop.getTickCount(),
           gameLoop.getElapsedSec(),
           camera,
+          heroEntity,
         );
       },
     });
@@ -193,6 +190,7 @@ export function App() {
       getPixelScale: () => latestMetrics.integerScale,
       getImageSmoothingEnabled: () => pixelCanvas.isImageSmoothingEnabled(),
       getCamera: () => camera.getSnapshot(),
+      getPlayer: () => heroEntity.getQaSnapshot(),
       getWorldBounds: () => ({
         width: worldBounds.maxX - worldBounds.minX,
         height: worldBounds.maxY - worldBounds.minY,
@@ -222,7 +220,7 @@ export function App() {
       syncReactHud(gameLoop);
     }, 250);
 
-    pixelCanvas.renderBaselineScene(0, 0, camera);
+    pixelCanvas.renderBaselineScene(0, 0, camera, heroEntity);
     syncReactHud(gameLoop);
     gameLoop.start();
 

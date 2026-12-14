@@ -108,7 +108,7 @@ export type {
   ThrustVectorInput,
   Vector2,
 } from './core/InputVector';
-export { 
+export {
   QaBridge,
   attachQaBridge,
   engineQaBridge,
@@ -122,6 +122,59 @@ export type {
   QaSnapshotSource,
   QaWorldBounds,
 } from './core/QaBridge';
+export {
+  HERO_DEFAULT_MAX_HP,
+  HERO_DEFAULT_MAX_REPAIR_CHARGES,
+  HERO_DEFAULT_MAX_STAMINA,
+  HERO_HITBOX_HALF_HEIGHT,
+  HERO_HITBOX_HALF_WIDTH,
+  HERO_HITBOX_HEIGHT,
+  HERO_HITBOX_WIDTH,
+  HERO_SPAWN_CLEARANCE_PX,
+  HERO_SPRITE_OFFSET_Y,
+  HERO_SQUASH_RECOVER_SEC,
+  HeroEntity,
+  LOW_CROWN_FLOOR_TOP_Y,
+  LOW_CROWN_GROUND_PAD,
+  LOW_CROWN_SOLID_PADS,
+  LOW_CROWN_SPAWN_PAD,
+  LOW_CROWN_SPAWN_X,
+  LOW_CROWN_SPAWN_Y,
+  createDefaultLowCrownHero,
+  createHeroEntity,
+  isHorizontalOverPad,
+  resolveSpawnAbovePad,
+} from './entities/HeroEntity';
+export type {
+  HeroEntityOptions,
+  HeroEntitySnapshot,
+  HeroHitboxBounds,
+  HeroRenderState,
+  SolidGroundPad,
+} from './entities/HeroEntity';
+export {
+  HERO_BODY_HEIGHT,
+  HERO_BODY_WIDTH,
+  HERO_HAT_HEIGHT,
+  HERO_HAT_WIDTH,
+  HERO_NOZZLE_HEIGHT,
+  HERO_NOZZLE_WIDTH,
+  HERO_PALETTE,
+  HERO_SPRITE_HEIGHT,
+  HERO_SPRITE_WIDTH,
+  HeroSpriteRenderer,
+  buildHeroPixelGrid,
+  createHeroSpriteRenderer,
+  resolveHeroThrusterMode,
+} from './render/HeroSpriteRenderer';
+export type {
+  HeroFacing,
+  HeroPixelGrid,
+  HeroSpriteDrawOptions,
+  HeroSpriteFrameSpec,
+  HeroSpritePalette,
+  HeroThrusterVisualMode,
+} from './render/HeroSpriteRenderer';
 export {
   LOW_CROWN_PARALLAX_PALETTE,
   PARALLAX_LAYER_SPECS,
