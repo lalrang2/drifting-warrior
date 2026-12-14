@@ -113,6 +113,7 @@ export function App() {
     });
     camera.snapTo(heroEntity.getCameraTarget());
     pixelCanvas.setCamera(camera);
+    pixelCanvas.setHero(heroEntity);
 
     let latestMetrics = pixelCanvas.resizeToViewport(
       window.innerWidth,
@@ -231,6 +232,7 @@ export function App() {
       unregisterQa();
       gameLoop.destroy();
       inputManager.destroy();
+      pixelCanvas.setHero(null);
       pixelCanvas.setCamera(null);
       pixelCanvas.detachCanvas();
     };

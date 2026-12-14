@@ -341,6 +341,33 @@ export class HeroSpriteRenderer {
     return this.frameCache.size;
   }
 
+  public warmDefaultFrames(): number {
+    if (typeof document === 'undefined') {
+      return 0;
+    }
+    const facings: readonly HeroFacing[] = [1, -1];
+    const modes: readonly HeroThrusterVisualMode[] = ['off', 'thrust', 'boost', 'sputter'];
+    const bobs: readonly (0 | 1)[] = [0, 1];
+    const pulses: readonly (0 | 1)[] = [0, 1];
+    for (const facing of facings) {
+      for (const thrusterMode of modes) {
+        for (const bobOffsetY of bobs) {
+          for (const flamePulse of pulses) {
+            this.getFrameCanvas({
+              facing,
+              hasHat: true,
+              bobOffsetY,
+              thrusterMode,
+              flamePulse,
+              hitFlash: false,
+            });
+          }
+        }
+      }
+    }
+    return this.frameCache.size;
+  }
+
   public getFrameCanvas(spec: HeroSpriteFrameSpec): HTMLCanvasElement | null {
     if (typeof document === 'undefined') {
       return null;

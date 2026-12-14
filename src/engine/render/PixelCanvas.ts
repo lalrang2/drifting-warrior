@@ -137,7 +137,33 @@ function drawStoneTile(
   if (isTopRow && tileCol >= 20 && tileCol <= 39) {
     ctx.fillStyle = LOW_CROWN_PALETTE.ancientAccent;
     ctx.fillRect(px + 2, py + 7, TILE_SIZE - 4, 2);
+    if (tileCol === 20 || tileCol === 39) {
+      const markerX = tileCol === 20 ? px + 1 : px + TILE_SIZE - 5;
+      ctx.fillStyle = LOW_CROWN_PALETTE.outlineIndigo;
+      ctx.fillRect(markerX, py + 2, 4, TILE_SIZE - 3);
+      ctx.fillStyle = LOW_CROWN_PALETTE.ancientStone;
+      ctx.fillRect(markerX + 1, py + 3, 2, TILE_SIZE - 5);
+      ctx.fillStyle = LOW_CROWN_PALETTE.ancientAccent;
+      ctx.fillRect(markerX + 1, py + 7, 2, 2);
+    }
   }
+}
+
+function drawSanctuaryPadEmblem(
+  ctx: CanvasRenderingContext2D,
+  centerX: number,
+  floorY: number,
+): void {
+  ctx.fillStyle = LOW_CROWN_PALETTE.outlineIndigo;
+  ctx.fillRect(centerX - 13, floorY + 2, 26, 12);
+  ctx.fillStyle = LOW_CROWN_PALETTE.terrainShadow;
+  ctx.fillRect(centerX - 12, floorY + 3, 24, 10);
+  ctx.fillStyle = LOW_CROWN_PALETTE.ancientStone;
+  ctx.fillRect(centerX - 10, floorY + 4, 20, 2);
+  ctx.fillStyle = LOW_CROWN_PALETTE.ancientAccent;
+  ctx.fillRect(centerX - 8, floorY + 7, 16, 3);
+  ctx.fillStyle = LOW_CROWN_PALETTE.ambientGlow;
+  ctx.fillRect(centerX - 2, floorY + 7, 4, 3);
 }
 
 function drawLanternPost(ctx: CanvasRenderingContext2D, baseX: number, floorY: number): void {
@@ -221,6 +247,8 @@ function createLowCrownWorldCanvas(): HTMLCanvasElement | null {
     }
   }
 
+  drawSanctuaryPadEmblem(ctx, LOW_CROWN_WORLD_WIDTH * 0.5, FLOOR_TOP_Y);
+
   return offscreen;
 }
 
@@ -231,6 +259,7 @@ export class PixelCanvas {
   private readonly parallaxRenderer: ParallaxRenderer;
   private readonly heroSpriteRenderer: HeroSpriteRenderer;
   private activeCamera: Camera | null = null;
+  private activeHero: HeroEntity | null = null;
   private lastDrawState: CameraDrawState = {
     x: DEFAULT_CENTER_DRAW_X,
     y: 0,
@@ -268,6 +297,7 @@ export class PixelCanvas {
       this.ctx.imageSmoothingEnabled = false;
     }
     this.parallaxRenderer.ensureBaked();
+    this.heroSpriteRenderer.warmDefaultFrames();
     if (!this.worldCanvas) {
       this.worldCanvas = createLowCrownWorldCanvas();
     }
@@ -301,6 +331,14 @@ export class PixelCanvas {
 
   public getCamera(): Camera | null {
     return this.activeCamera;
+  }
+
+  public setHero(hero: HeroEntity | null): void {
+    this.activeHero = hero;
+  }
+
+  public getHero(): HeroEntity | null {
+    return this.activeHero;
   }
 
   public getLastDrawState(): CameraDrawState {
@@ -451,6 +489,7 @@ export class PixelCanvas {
     }
     ctx.imageSmoothingEnabled = false;
     const resolvedDrawState = this.resolveCameraDrawState(camera);
+    const resolvedHero = hero === undefined ? this.activeHero : hero;
 
     // Layers 0-3 (0.05x, 0.15x, 0.35x, 0.65x) aerial-perspective parallax vistas
     this.parallaxRenderer.renderBackdropLayers(ctx, resolvedDrawState, elapsedSec);
@@ -491,8 +530,8 @@ export class PixelCanvas {
         worldCtx.fillRect(830, 249, 4, 2);
       }
 
-      if (hero) {
-        this.drawHeroEntity(worldCtx, hero);
+      if (resolvedHero) {
+        this.drawHeroEntity(worldCtx, resolvedHero);
       }
 
       worldCtx.fillStyle = LOW_CROWN_PALETTE.ambientGlow;
