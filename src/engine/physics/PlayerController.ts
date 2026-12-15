@@ -28,6 +28,13 @@ export const FLIGHT_GRAVITY = 55;
 export const FLIGHT_UPWARD_GRAVITY_CUTOFF = -0.05;
 export const FLIGHT_MICRO_DRIFT_EPSILON = 0.05;
 
+export const STAMINA_FALL_GRAVITY = 720;
+export const STAMINA_FALL_TERMINAL_VEL = 340;
+export const STAMINA_FALL_AIR_STEER_ACCEL = 280;
+export const STAMINA_FALL_MAX_STEER_SPEED = FLIGHT_MAX_AIR_SPEED;
+export const STAMINA_STALL_UPWARD_DAMP = 0.2;
+export const STAMINA_SPUTTER_LOCK_EPSILON = 0.5;
+
 export const STAMINA_MIN = 0;
 export const STAMINA_DEFAULT_MAX = HERO_DEFAULT_MAX_STAMINA;
 export const STAMINA_EXPANDED_MAX = 140;
@@ -45,6 +52,7 @@ export interface PlayerFlightInput {
   thrustY: number;
   boostHeld: boolean;
   hoverHeld?: boolean;
+  steerX?: number;
 }
 
 export interface StaminaRateContext {
@@ -75,6 +83,7 @@ export interface PlayerControllerStepResult {
   staminaRatePerSec: number;
   isStaminaLow: boolean;
   isStaminaLocked: boolean;
+  isStaminaFall: boolean;
   state: PlayerMovementState;
   previousState: PlayerMovementState;
   isThrusting: boolean;
@@ -90,6 +99,13 @@ export interface PlayerControllerOptions {
 
 function sanitizeFinite(value: number | undefined, fallback = 0): number {
   return typeof value === 'number' && Number.isFinite(value) ? value : fallback;
+}
+
+function clampUnitAxis(value: number): number {
+  if (!Number.isFinite(value) || Math.abs(value) <= VECTOR_ZERO_EPSILON) {
+    return 0;
+  }
+  return value < -1 ? -1 : value > 1 ? 1 : value;
 }
 
 function normalizeBounds(bounds: CameraBounds): CameraBounds {
@@ -130,10 +146,18 @@ export function computeStaminaRatePerSec(ctx: StaminaRateContext): number {
 
 export function readFlightInputFromManager(input: InputManager): PlayerFlightInput {
   const thrust = input.getThrustVector();
+  const digital = typeof input.getMoveAxes === 'function' ? input.getMoveAxes() : null;
+  const steerX =
+    digital && digital.x !== 0
+      ? digital.x
+      : thrust.active
+        ? thrust.x
+        : 0;
   return {
     thrustX: thrust.active ? thrust.x : 0,
     thrustY: thrust.active ? thrust.y : 0,
     boostHeld: input.isActionHeld('jumpBoost'),
+    steerX,
   };
 }
 
@@ -193,6 +217,9 @@ export class PlayerController {
       if (this.hero.isStaminaLocked && !this.hero.grounded) {
         this.hero.setMovementState('StaminaFall');
         this.hero.setThrustDirection(0, 0);
+        if (!previousLocked && this.hero.vy < 0) {
+          this.hero.vy *= STAMINA_STALL_UPWARD_DAMP;
+        }
       } else if (!this.hero.isStaminaLocked && this.hero.state === 'StaminaFall') {
         this.hero.setMovementState(
           this.hero.grounded
@@ -220,6 +247,10 @@ export class PlayerController {
         stamina: clamped,
         maxStamina: this.hero.maxStamina,
         locked: this.hero.isStaminaLocked,
+      });
+      this.eventBus?.emit('audio:sfxRequested', {
+        sfxId: 'thruster_sputter',
+        volume: this.hero.isStaminaLocked ? 0.65 : 0.4,
       });
     }
 
@@ -284,6 +315,10 @@ export class PlayerController {
       hasDirectionalInput = true;
     }
 
+    const steerX = clampUnitAxis(
+      input.steerX !== undefined ? sanitizeFinite(input.steerX, 0) : dirX,
+    );
+
     const canControlFlight =
       !previousLocked &&
       previousStamina > STAMINA_MIN &&
@@ -297,6 +332,12 @@ export class PlayerController {
         (hasDirectionalInput && thrustMagnitude < STAMINA_LIGHT_THRUST_THRESHOLD));
     const isThrusting =
       canControlFlight && (hasDirectionalInput || isBoosting || isHovering);
+
+    const inStaminaFall =
+      previousLocked &&
+      !this.hero.grounded &&
+      previousState !== 'ScriptedCutscene' &&
+      previousState !== 'Possessing';
 
     if (isBoosting && !hasDirectionalInput) {
       dirX = 0;
@@ -356,6 +397,35 @@ export class PlayerController {
             }
           }
         }
+      } else if (inStaminaFall) {
+        if (steerX !== 0) {
+          const vxBefore = vx;
+          vx += steerX * STAMINA_FALL_AIR_STEER_ACCEL * safeDt;
+          if (Math.abs(vx) > STAMINA_FALL_MAX_STEER_SPEED) {
+            if (Math.abs(vxBefore) <= STAMINA_FALL_MAX_STEER_SPEED) {
+              vx = Math.sign(vx) * STAMINA_FALL_MAX_STEER_SPEED;
+            } else if (Math.sign(vx) === Math.sign(steerX)) {
+              const damp = Math.max(0, 1 - FLIGHT_AIR_DRAG * safeDt);
+              vx =
+                Math.sign(vx) *
+                Math.max(STAMINA_FALL_MAX_STEER_SPEED, Math.abs(vx) * damp);
+            }
+          }
+        } else {
+          const damp = Math.max(0, 1 - FLIGHT_AIR_DRAG * safeDt);
+          vx *= damp;
+          if (Math.abs(vx) < FLIGHT_MICRO_DRIFT_EPSILON) {
+            vx = 0;
+          }
+        }
+        if (vy < 0) {
+          const upDamp = Math.max(0, 1 - FLIGHT_AIR_DRAG * safeDt);
+          vy *= upDamp;
+        }
+        vy += STAMINA_FALL_GRAVITY * safeDt;
+        if (vy > STAMINA_FALL_TERMINAL_VEL) {
+          vy = STAMINA_FALL_TERMINAL_VEL;
+        }
       } else {
         const damp = Math.max(0, 1 - FLIGHT_AIR_DRAG * safeDt);
         vx *= damp;
@@ -376,11 +446,18 @@ export class PlayerController {
         previousStamina + staminaRatePerSec * safeDt,
         this.hero.maxStamina,
       );
-      if (nextStamina <= STAMINA_MIN) {
+      if (
+        nextStamina <= STAMINA_MIN ||
+        (isThrusting && nextStamina <= STAMINA_SPUTTER_LOCK_EPSILON)
+      ) {
         nextStamina = STAMINA_MIN;
         nextLocked = true;
       } else if (nextLocked && nextStamina >= STAMINA_UNLOCK_THRESHOLD) {
         nextLocked = false;
+      }
+
+      if (!previousLocked && nextLocked && !this.hero.grounded && vy < 0) {
+        vy *= STAMINA_STALL_UPWARD_DAMP;
       }
     }
 
@@ -390,9 +467,10 @@ export class PlayerController {
     vx = clamped.vx;
     vy = clamped.vy;
 
-    if (dirX > 0.05) {
+    const facingInput = inStaminaFall ? steerX : dirX;
+    if (facingInput > 0.05) {
       this.hero.setFacing(1);
-    } else if (dirX < -0.05) {
+    } else if (facingInput < -0.05) {
       this.hero.setFacing(-1);
     }
 
@@ -458,6 +536,7 @@ export class PlayerController {
       staminaRatePerSec,
       isStaminaLow,
       isStaminaLocked: nextLocked,
+      isStaminaFall: nextState === 'StaminaFall',
       state: nextState,
       previousState,
       isThrusting: activeThrustVisual,

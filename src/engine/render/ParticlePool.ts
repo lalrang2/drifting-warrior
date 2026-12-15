@@ -143,9 +143,9 @@ function resolveExhaustEmissionRate(
     case 'GroundJump':
       return 56;
     case 'StaminaFall':
-      return 28;
+      return 36;
     case 'AirborneDrift':
-      return isStaminaLocked ? 18 : 12;
+      return isStaminaLocked ? 22 : 12;
     default:
       return 0;
   }
@@ -384,23 +384,24 @@ export class ParticlePool {
         });
         spawned += 1;
       } else if (hero.state === 'StaminaFall') {
-        const isEmber = this.exhaustStepCounter % 4 === 0;
+        const isEmber = this.exhaustStepCounter % 5 === 0;
+        const puffSize = this.exhaustStepCounter % 3 === 0 ? 3 : 2;
         this.spawn({
           kind: 'sputterSmoke',
           shape: 'square',
           x: origin.x + jitterX,
           y: origin.y + jitterY,
-          vx: (this.nextUnit() - 0.5) * 28 + hero.vx * 0.16,
-          vy: -22 - this.nextUnit() * 20 + hero.vy * 0.18,
-          ay: -20,
-          drag: 2.6,
-          maxLifeSec: isEmber ? 0.22 : 0.32 + this.nextUnit() * 0.14,
-          sizeStart: isEmber ? 1 : 2,
+          vx: (this.nextUnit() - 0.5) * 32 + hero.vx * 0.16,
+          vy: -24 - this.nextUnit() * 22 + hero.vy * 0.18,
+          ay: -22,
+          drag: 2.5,
+          maxLifeSec: isEmber ? 0.2 : 0.34 + this.nextUnit() * 0.14,
+          sizeStart: isEmber ? 1 : puffSize,
           sizeEnd: 1,
           colorStart: isEmber ? HERO_PALETTE.flameTip : HERO_PALETTE.nozzleLight,
-          colorMid: isEmber ? HERO_PALETTE.nozzleMid : HERO_PALETTE.nozzleMid,
+          colorMid: isEmber ? HERO_PALETTE.flameGold : HERO_PALETTE.nozzleMid,
           colorEnd: HERO_PALETTE.nozzleShadow,
-          alphaStart: isEmber ? 0.9 : 0.78,
+          alphaStart: isEmber ? 0.92 : 0.82,
           alphaEnd: 0,
         });
         spawned += 1;

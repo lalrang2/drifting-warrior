@@ -251,7 +251,13 @@ export class HeroEntity {
     );
     this.isStaminaLocked = Boolean(options.isStaminaLocked ?? this.stamina <= 0);
     this.grounded = Boolean(options.grounded ?? false);
-    this.state = options.state ?? (this.grounded ? 'GroundIdle' : 'AirborneDrift');
+    this.state =
+      options.state ??
+      (this.grounded
+        ? 'GroundIdle'
+        : this.isStaminaLocked
+          ? 'StaminaFall'
+          : 'AirborneDrift');
     this.facing = options.facing === -1 ? -1 : 1;
     this.hasHat = options.hasHat ?? true;
 
