@@ -199,11 +199,11 @@ export function App() {
         inputManager.endStep(dt);
 
         const currentHalfStamina = Math.round(heroEntity.stamina * 2);
-        const staminaChanged =
-          currentHalfStamina !== lastSyncedHalfStamina ||
+        const stateOrLockChanged =
           heroEntity.isStaminaLocked !== lastSyncedLocked ||
           heroEntity.state !== lastSyncedMovementState;
-        if (slotChanged || (staminaChanged && gameLoop.getTickCount() % 3 === 0)) {
+        const staminaChanged = currentHalfStamina !== lastSyncedHalfStamina;
+        if (slotChanged || stateOrLockChanged || (staminaChanged && gameLoop.getTickCount() % 3 === 0)) {
           syncReactHud(gameLoop);
         }
       },

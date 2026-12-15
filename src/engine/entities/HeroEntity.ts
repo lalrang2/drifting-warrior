@@ -22,6 +22,7 @@ export const HERO_LOW_STAMINA_THRESHOLD = 25;
 export const HERO_STAMINA_UNLOCK_THRESHOLD = 20;
 export const HERO_DEFAULT_MAX_REPAIR_CHARGES = 3;
 export const HERO_SQUASH_RECOVER_SEC = 0.14;
+export const HERO_DROP_THROUGH_DURATION_SEC = 0.22;
 
 export const LOW_CROWN_FLOOR_TOP_Y = 19 * TILE_SIZE;
 export const HERO_SPAWN_CLEARANCE_PX = 33;
@@ -34,6 +35,10 @@ export interface SolidGroundPad {
   readonly height: number;
   readonly isAncientProtected: boolean;
   readonly isOneWay?: boolean;
+  readonly slopeLeftHeight?: number;
+  readonly slopeRightHeight?: number;
+  readonly deltaX?: number;
+  readonly deltaY?: number;
   readonly label?: string;
 }
 
@@ -213,6 +218,9 @@ export class HeroEntity {
 
   private spawnPad: SolidGroundPad;
   private solidPads: SolidGroundPad[];
+  private groundedPlatformId: string | null = null;
+  private dropThroughTimerSec = 0;
+  private dropThroughPlatformId: string | null = null;
 
   private thrustDirX = 0;
   private thrustDirY = 0;
@@ -306,6 +314,46 @@ export class HeroEntity {
     this.solidPads = [...pads];
   }
 
+  public getGroundedPlatformId(): string | null {
+    return this.groundedPlatformId;
+  }
+
+  public setGroundedPlatformId(platformId: string | null): void {
+    this.groundedPlatformId = platformId;
+  }
+
+  public getDropThroughTimerSec(): number {
+    return this.dropThroughTimerSec;
+  }
+
+  public getDropThroughPlatformId(): string | null {
+    return this.dropThroughPlatformId;
+  }
+
+  public triggerDropThrough(
+    platformId: string | null = null,
+    durationSec = HERO_DROP_THROUGH_DURATION_SEC,
+  ): void {
+    this.dropThroughPlatformId = platformId;
+    this.dropThroughTimerSec = Math.max(
+      0,
+      sanitizeFinite(durationSec, HERO_DROP_THROUGH_DURATION_SEC),
+    );
+    this.grounded = false;
+    this.groundedPlatformId = null;
+  }
+
+  public advanceDropThroughTimer(dt: number): void {
+    if (this.dropThroughTimerSec <= 0) {
+      return;
+    }
+    const safeDt = Math.max(0, sanitizeFinite(dt, 0));
+    this.dropThroughTimerSec = Math.max(0, this.dropThroughTimerSec - safeDt);
+    if (this.dropThroughTimerSec <= 0) {
+      this.dropThroughPlatformId = null;
+    }
+  }
+
   public findPadDirectlyBelow(maxDistancePx = 2): SolidGroundPad | null {
     const bounds = this.getHitboxBounds();
     const tolerance = Math.max(0, sanitizeFinite(maxDistancePx, 2));
@@ -351,6 +399,9 @@ export class HeroEntity {
     this.vx = 0;
     this.vy = 0;
     this.grounded = clearancePx <= 0;
+    this.groundedPlatformId = this.grounded ? pad.id : null;
+    this.dropThroughTimerSec = 0;
+    this.dropThroughPlatformId = null;
     this.state = this.grounded ? 'GroundIdle' : 'AirborneDrift';
     this.stamina = this.maxStamina;
     this.isStaminaLocked = false;
@@ -369,6 +420,9 @@ export class HeroEntity {
     this.y = pad.y - HERO_HITBOX_HALF_HEIGHT;
     this.vy = 0;
     this.grounded = true;
+    this.groundedPlatformId = pad.id;
+    this.dropThroughTimerSec = 0;
+    this.dropThroughPlatformId = null;
     this.state = Math.abs(this.vx) > 2 ? 'GroundWalk' : 'GroundIdle';
   }
 
@@ -419,6 +473,9 @@ export class HeroEntity {
 
   public setGrounded(grounded: boolean): void {
     this.grounded = grounded;
+    if (!grounded) {
+      this.groundedPlatformId = null;
+    }
   }
 
   public setFacing(facing: HeroFacing): void {

@@ -23,7 +23,7 @@
 - [x] M011: Thruster Exhaust Particles & Posture Tilt — Visible thruster flame particles, boost teal/gold flare, and velocity-tilted hero rendering.
 - [x] M012: Thruster Stamina Pool & Drain — 0-100 stamina pool (hover 14/s, thrust 20/s, boost 38/s), <25 amber warning pulse, and window.__DW_QA__.setStaminaForTest().
 - [x] M013: Stamina Depletion & StaminaFall Gravity — At stamina <= 0 enter StaminaFall lock (isStaminaLocked=true), full gravity 720 (terminal 340), responsive horizontal air steering 280, sputtering smoke.
-- [ ] M014: Solid Floor & Tile AABB Collision Solver — Separated X/Y AABB collision against floor pads, walls, and ceilings with zero floor-tunneling or corner snags.
+- [x] M014: Solid Floor & Tile AABB Collision Solver — Separated X/Y AABB collision against floor pads, walls, and ceilings with zero floor-tunneling or corner snags.
 - [ ] M015: Ground Walking, Running & Stamina Recharge — Crisp ground traction (walk 115, accel 950, decel 1100), rapid ground stamina recharge +55/s, and thruster unlock at >= 20%.
 - [ ] M016: Ground Jumping, Variable Height & Coyote Time — Jump impulse -255, early-release multiplier x0.48, 100ms coyote time, and 120ms buffered jump.
 - [ ] M017: Air-Brake & Wall-Slide / Elastic Wall Bounce — Shift air-brake damping 9.5, wall-slide max downward speed 85, and high-speed wall bounce restitution 0.35.

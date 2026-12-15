@@ -18,6 +18,12 @@ import {
   clampStaminaValue,
   createDefaultLowCrownHero,
 } from '../entities/HeroEntity';
+import { CollisionSolver, createCollisionSolver } from './CollisionSolver';
+import type {
+  CollisionRect,
+  CollisionResult,
+  TileCollisionProvider,
+} from './CollisionSolver';
 
 export const FLIGHT_THRUST_ACCEL = 520;
 export const FLIGHT_BOOST_ACCEL = 860;
@@ -27,6 +33,7 @@ export const FLIGHT_AIR_DRAG = 2.4;
 export const FLIGHT_GRAVITY = 55;
 export const FLIGHT_UPWARD_GRAVITY_CUTOFF = -0.05;
 export const FLIGHT_MICRO_DRIFT_EPSILON = 0.05;
+export const GROUND_STOP_DECEL = 1100;
 
 export const STAMINA_FALL_GRAVITY = 720;
 export const STAMINA_FALL_TERMINAL_VEL = 340;
@@ -84,6 +91,14 @@ export interface PlayerControllerStepResult {
   isStaminaLow: boolean;
   isStaminaLocked: boolean;
   isStaminaFall: boolean;
+  grounded: boolean;
+  landed: boolean;
+  hitFloor: boolean;
+  hitCeiling: boolean;
+  hitWallLeft: boolean;
+  hitWallRight: boolean;
+  cornerNudgedX: number;
+  cornerNudgedY: number;
   state: PlayerMovementState;
   previousState: PlayerMovementState;
   isThrusting: boolean;
@@ -95,6 +110,9 @@ export interface PlayerControllerOptions {
   hero?: HeroEntity;
   worldBounds?: CameraBounds;
   eventBus?: EventBus | null;
+  collisionSolver?: CollisionSolver;
+  tileCollisionProvider?: TileCollisionProvider | null;
+  extraColliders?: readonly CollisionRect[];
 }
 
 function sanitizeFinite(value: number | undefined, fallback = 0): number {
@@ -165,7 +183,12 @@ export class PlayerController {
   private hero: HeroEntity;
   private worldBounds: CameraBounds;
   private readonly eventBus: EventBus | null;
+  private readonly collisionSolver: CollisionSolver;
+  private tileCollisionProvider: TileCollisionProvider | null;
+  private extraColliders: CollisionRect[];
+  private readonly mergedColliders: CollisionRect[] = [];
   private lastStepResult: PlayerControllerStepResult | null = null;
+  private lastCollisionResult: CollisionResult | null = null;
 
   constructor(options: PlayerControllerOptions = {}) {
     this.hero = options.hero ?? createDefaultLowCrownHero();
@@ -174,6 +197,9 @@ export class PlayerController {
     );
     this.eventBus =
       options.eventBus === undefined ? engineEventBus : options.eventBus;
+    this.collisionSolver = options.collisionSolver ?? createCollisionSolver();
+    this.tileCollisionProvider = options.tileCollisionProvider ?? null;
+    this.extraColliders = options.extraColliders ? [...options.extraColliders] : [];
     this.clampHeroToWorldBounds();
   }
 
@@ -193,6 +219,30 @@ export class PlayerController {
   public setWorldBounds(bounds: CameraBounds): void {
     this.worldBounds = normalizeBounds(bounds);
     this.clampHeroToWorldBounds();
+  }
+
+  public getCollisionSolver(): CollisionSolver {
+    return this.collisionSolver;
+  }
+
+  public setTileCollisionProvider(provider: TileCollisionProvider | null): void {
+    this.tileCollisionProvider = provider;
+  }
+
+  public getTileCollisionProvider(): TileCollisionProvider | null {
+    return this.tileCollisionProvider;
+  }
+
+  public setExtraColliders(colliders: readonly CollisionRect[]): void {
+    this.extraColliders = [...colliders];
+  }
+
+  public getExtraColliders(): readonly CollisionRect[] {
+    return this.extraColliders;
+  }
+
+  public getLastCollisionResult(): CollisionResult | null {
+    return this.lastCollisionResult ? { ...this.lastCollisionResult } : null;
   }
 
   public getLastStepResult(): PlayerControllerStepResult | null {
@@ -281,6 +331,11 @@ export class PlayerController {
     let vx = sanitizeFinite(this.hero.vx, 0);
     let vy = sanitizeFinite(this.hero.vy, 0);
     const previousState = this.hero.state;
+    const wasGrounded = this.hero.grounded;
+
+    if (safeDt > 0) {
+      this.hero.advanceDropThroughTimer(safeDt);
+    }
 
     if (this.hero.stamina <= STAMINA_MIN) {
       this.hero.stamina = STAMINA_MIN;
@@ -324,18 +379,26 @@ export class PlayerController {
       previousStamina > STAMINA_MIN &&
       previousState !== 'ScriptedCutscene' &&
       previousState !== 'Possessing';
-    const isBoosting = canControlFlight && Boolean(input.boostHeld);
+    const takingOffFromGround =
+      wasGrounded && canControlFlight && dirY < FLIGHT_UPWARD_GRAVITY_CUTOFF;
+    const airborneFlightActive = !wasGrounded || takingOffFromGround;
+
+    const isBoosting =
+      airborneFlightActive && canControlFlight && Boolean(input.boostHeld);
     const isHovering =
+      airborneFlightActive &&
       canControlFlight &&
       !isBoosting &&
       (Boolean(input.hoverHeld) ||
         (hasDirectionalInput && thrustMagnitude < STAMINA_LIGHT_THRUST_THRESHOLD));
     const isThrusting =
-      canControlFlight && (hasDirectionalInput || isBoosting || isHovering);
+      airborneFlightActive &&
+      canControlFlight &&
+      (hasDirectionalInput || isBoosting || isHovering);
 
     const inStaminaFall =
       previousLocked &&
-      !this.hero.grounded &&
+      !wasGrounded &&
       previousState !== 'ScriptedCutscene' &&
       previousState !== 'Possessing';
 
@@ -345,7 +408,7 @@ export class PlayerController {
     }
 
     const staminaRatePerSec = computeStaminaRatePerSec({
-      grounded: this.hero.grounded,
+      grounded: wasGrounded && !takingOffFromGround,
       isStaminaLocked: previousLocked,
       isThrusting,
       isBoosting,
@@ -397,6 +460,14 @@ export class PlayerController {
             }
           }
         }
+      } else if (wasGrounded && !takingOffFromGround) {
+        const decelStep = GROUND_STOP_DECEL * safeDt;
+        if (Math.abs(vx) <= decelStep) {
+          vx = 0;
+        } else {
+          vx -= Math.sign(vx) * decelStep;
+        }
+        vy = 0;
       } else if (inStaminaFall) {
         if (steerX !== 0) {
           const vxBefore = vx;
@@ -439,9 +510,6 @@ export class PlayerController {
         vy += FLIGHT_GRAVITY * safeDt;
       }
 
-      x += vx * safeDt;
-      y += vy * safeDt;
-
       nextStamina = clampStaminaValue(
         previousStamina + staminaRatePerSec * safeDt,
         this.hero.maxStamina,
@@ -456,12 +524,37 @@ export class PlayerController {
         nextLocked = false;
       }
 
-      if (!previousLocked && nextLocked && !this.hero.grounded && vy < 0) {
+      if (!previousLocked && nextLocked && !wasGrounded && vy < 0) {
         vy *= STAMINA_STALL_UPWARD_DAMP;
       }
     }
 
-    const clamped = this.applyBoundsClamp(x, y, vx, vy);
+    const staticColliders = this.getCombinedStaticColliders();
+    const collision = this.collisionSolver.resolveMovement({
+      x,
+      y,
+      vx,
+      vy,
+      dt: safeDt,
+      halfWidth: HERO_HITBOX_HALF_WIDTH,
+      halfHeight: HERO_HITBOX_HALF_HEIGHT,
+      wasGrounded,
+      groundedPlatformId: this.hero.getGroundedPlatformId(),
+      skipGroundSnap: takingOffFromGround || vy < 0,
+      dropThroughActive: this.hero.getDropThroughTimerSec() > 0,
+      dropThroughPlatformId: this.hero.getDropThroughPlatformId(),
+      staticColliders,
+      tileProvider: this.tileCollisionProvider,
+      worldBounds: this.worldBounds,
+    });
+    this.lastCollisionResult = collision;
+
+    const clamped = this.applyBoundsClamp(
+      collision.x,
+      collision.y,
+      collision.vx,
+      collision.vy,
+    );
     x = clamped.x;
     y = clamped.y;
     vx = clamped.vx;
@@ -474,15 +567,16 @@ export class PlayerController {
       this.hero.setFacing(-1);
     }
 
+    const groundedNow = collision.grounded;
     let nextState: PlayerMovementState = previousState;
     if (previousState !== 'ScriptedCutscene' && previousState !== 'Possessing') {
       if (nextLocked) {
-        nextState = this.hero.grounded
+        nextState = groundedNow
           ? Math.abs(vx) > 2
             ? 'GroundWalk'
             : 'GroundIdle'
           : 'StaminaFall';
-      } else if (this.hero.grounded) {
+      } else if (groundedNow) {
         nextState = Math.abs(vx) > 2 ? 'GroundWalk' : 'GroundIdle';
       } else if (isBoosting) {
         nextState = 'AirborneBoost';
@@ -493,9 +587,13 @@ export class PlayerController {
       }
     }
 
-    const activeThrustVisual = isThrusting && !nextLocked;
+    const activeThrustVisual = isThrusting && !nextLocked && !groundedNow;
     this.hero.setPosition(x, y);
     this.hero.setVelocity(vx, vy);
+    this.hero.setGrounded(groundedNow);
+    this.hero.setGroundedPlatformId(
+      groundedNow ? (collision.groundPad?.id ?? null) : null,
+    );
     this.hero.setThrustDirection(
       activeThrustVisual ? dirX : 0,
       activeThrustVisual ? dirY : 0,
@@ -537,10 +635,18 @@ export class PlayerController {
       isStaminaLow,
       isStaminaLocked: nextLocked,
       isStaminaFall: nextState === 'StaminaFall',
+      grounded: groundedNow,
+      landed: collision.landed,
+      hitFloor: collision.hitFloor,
+      hitCeiling: collision.hitCeiling,
+      hitWallLeft: collision.hitWallLeft,
+      hitWallRight: collision.hitWallRight,
+      cornerNudgedX: collision.cornerNudgedX,
+      cornerNudgedY: collision.cornerNudgedY,
       state: nextState,
       previousState,
       isThrusting: activeThrustVisual,
-      isBoosting: isBoosting && !nextLocked,
+      isBoosting: isBoosting && !nextLocked && !groundedNow,
       clampedEdge: clamped.edge,
     };
     this.lastStepResult = result;
@@ -552,6 +658,21 @@ export class PlayerController {
 
   public getSnapshot(): QaPlayerSnapshot {
     return this.hero.getQaSnapshot();
+  }
+
+  private getCombinedStaticColliders(): readonly CollisionRect[] {
+    const pads = this.hero.getSolidPads();
+    if (this.extraColliders.length === 0) {
+      return pads;
+    }
+    this.mergedColliders.length = 0;
+    for (let i = 0; i < pads.length; i += 1) {
+      this.mergedColliders.push(pads[i]);
+    }
+    for (let i = 0; i < this.extraColliders.length; i += 1) {
+      this.mergedColliders.push(this.extraColliders[i]);
+    }
+    return this.mergedColliders;
   }
 
   private clampHeroToWorldBounds(): void {

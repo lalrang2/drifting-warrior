@@ -126,6 +126,7 @@ export {
   HERO_DEFAULT_MAX_HP,
   HERO_DEFAULT_MAX_REPAIR_CHARGES,
   HERO_DEFAULT_MAX_STAMINA,
+  HERO_DROP_THROUGH_DURATION_SEC,
   HERO_HITBOX_HALF_HEIGHT,
   HERO_HITBOX_HALF_WIDTH,
   HERO_HITBOX_HEIGHT,
@@ -156,6 +157,31 @@ export type {
   SolidGroundPad,
 } from './entities/HeroEntity';
 export {
+  COLLISION_CORNER_NUDGE_MAX_PX,
+  COLLISION_DROP_THROUGH_DURATION_SEC,
+  COLLISION_GROUND_PROBE_PX,
+  COLLISION_MAX_SUBSTEPS,
+  COLLISION_MAX_SUBSTEP_PX,
+  COLLISION_ONE_WAY_SNAP_TOLERANCE_PX,
+  COLLISION_SEAM_EPSILON,
+  COLLISION_SLOPE_ASCENT_TOLERANCE_PX,
+  COLLISION_SLOPE_STEP_DOWN_BASE_PX,
+  CollisionSolver,
+  createCollisionSolver,
+  getSlopeDirection,
+  getSlopeHeights,
+  getSlopeSurfaceY,
+  isSlopeRect,
+  isValidCollisionRect,
+  rectsOverlapAabb,
+} from './physics/CollisionSolver';
+export type {
+  CollisionQueryInput,
+  CollisionRect,
+  CollisionResult,
+  TileCollisionProvider,
+} from './physics/CollisionSolver';
+export {
   FLIGHT_AIR_DRAG,
   FLIGHT_BOOST_ACCEL,
   FLIGHT_GRAVITY,
@@ -164,6 +190,7 @@ export {
   FLIGHT_MICRO_DRIFT_EPSILON,
   FLIGHT_THRUST_ACCEL,
   FLIGHT_UPWARD_GRAVITY_CUTOFF,
+  GROUND_STOP_DECEL,
   PlayerController,
   STAMINA_DEFAULT_MAX,
   STAMINA_DRAIN_BOOST,
@@ -191,7 +218,7 @@ export type {
   PlayerFlightInput,
   StaminaRateContext,
 } from './physics/PlayerController';
-export { 
+export {
   HERO_BODY_HEIGHT,
   HERO_BODY_WIDTH,
   HERO_HAT_HEIGHT,
