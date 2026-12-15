@@ -190,7 +190,12 @@ export {
   FLIGHT_MICRO_DRIFT_EPSILON,
   FLIGHT_THRUST_ACCEL,
   FLIGHT_UPWARD_GRAVITY_CUTOFF,
+  GROUND_SLOPE_DOWNHILL_SCALE,
+  GROUND_SLOPE_UPHILL_SCALE,
   GROUND_STOP_DECEL,
+  GROUND_WALK_ACCEL,
+  GROUND_WALK_SPEED,
+  GROUND_WALK_STATE_THRESHOLD,
   PlayerController,
   STAMINA_DEFAULT_MAX,
   STAMINA_DRAIN_BOOST,
@@ -206,6 +211,9 @@ export {
   STAMINA_MIN,
   STAMINA_REGEN_GLIDE,
   STAMINA_REGEN_GROUND,
+  STAMINA_REGEN_GROUND_EXPANDED,
+  STAMINA_SPUTTER_LOCK_EPSILON,
+  STAMINA_STALL_UPWARD_DAMP,
   STAMINA_UNLOCK_THRESHOLD,
   computeStaminaRatePerSec,
   createPlayerController,
@@ -240,6 +248,7 @@ export type {
   HeroSpriteFrameSpec,
   HeroSpritePalette,
   HeroThrusterVisualMode,
+  HeroWalkStep,
 } from './render/HeroSpriteRenderer';
 export {
   LOW_CROWN_PARALLAX_PALETTE,
@@ -263,6 +272,7 @@ export type {
   ParallaxRendererOptions,
 } from './render/ParallaxRenderer';
 export {
+  HERO_FOOTSTEP_DUST_INTERVAL_SEC,
   HERO_LEFT_NOZZLE_OFFSET_X,
   HERO_NOZZLE_OFFSET_Y,
   HERO_RIGHT_NOZZLE_OFFSET_X,

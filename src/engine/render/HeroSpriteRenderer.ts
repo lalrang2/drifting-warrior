@@ -11,6 +11,7 @@ export const HERO_NOZZLE_HEIGHT = 4;
 
 export type HeroFacing = 1 | -1;
 export type HeroThrusterVisualMode = 'off' | 'thrust' | 'boost' | 'sputter';
+export type HeroWalkStep = 0 | 1 | 2 | 3 | 4 | 5;
 export type HeroPixelGrid = Array<Array<string | null>>;
 
 export interface HeroSpritePalette {
@@ -74,6 +75,7 @@ export interface HeroSpriteFrameSpec {
   thrusterMode: HeroThrusterVisualMode;
   flamePulse: 0 | 1;
   hitFlash: boolean;
+  walkStep?: HeroWalkStep;
 }
 
 export interface HeroSpriteDrawOptions {
@@ -238,6 +240,51 @@ function paintNozzleFlame(
   }
 }
 
+function paintWalkBoot(
+  grid: HeroPixelGrid,
+  x0: number,
+  y0: number,
+  palette: HeroSpritePalette,
+  hitFlash: boolean,
+): void {
+  const inner = hitFlash ? palette.hatLight : palette.nozzleMid;
+  const cap = hitFlash ? palette.hatLight : palette.nozzleLight;
+  setPixel(grid, x0, y0, cap);
+  setPixel(grid, x0 + 1, y0, inner);
+  setPixel(grid, x0, y0 + 1, palette.outline);
+  setPixel(grid, x0 + 1, y0 + 1, palette.outline);
+}
+
+function paintWalkFeet(
+  grid: HeroPixelGrid,
+  spec: HeroSpriteFrameSpec,
+  palette: HeroSpritePalette,
+): void {
+  const step = spec.walkStep ?? 0;
+  if (step === 0) {
+    return;
+  }
+  const footY = Math.min(22, BODY_TOP + spec.bobOffsetY + HERO_BODY_HEIGHT - 1);
+  let frontX = 13;
+  let backX = 9;
+  if (step === 1 || step === 2) {
+    frontX = 14;
+    backX = 8;
+  } else if (step === 3) {
+    frontX = 12;
+    backX = 10;
+  } else if (step === 4 || step === 5) {
+    frontX = 10;
+    backX = 13;
+  }
+  if (spec.facing === -1) {
+    frontX = HERO_SPRITE_WIDTH - 2 - frontX;
+    backX = HERO_SPRITE_WIDTH - 2 - backX;
+  }
+  paintWalkBoot(grid, backX, footY, palette, spec.hitFlash);
+  paintWalkBoot(grid, frontX, footY, palette, spec.hitFlash);
+}
+
 export function resolveHeroThrusterMode(state?: PlayerMovementState): HeroThrusterVisualMode {
   switch (state) {
     case 'AirborneBoost':
@@ -315,6 +362,8 @@ export function buildHeroPixelGrid(
     }
   }
 
+  paintWalkFeet(grid, spec, palette);
+
   const nozzleY = NOZZLE_TOP + spec.bobOffsetY;
   paintNozzle(grid, LEFT_NOZZLE_X, nozzleY, spec.thrusterMode, spec.flamePulse, palette);
   paintNozzle(grid, RIGHT_NOZZLE_X, nozzleY, spec.thrusterMode, spec.flamePulse, palette);
@@ -366,6 +415,7 @@ export class HeroSpriteRenderer {
     const modes: readonly HeroThrusterVisualMode[] = ['off', 'thrust', 'boost', 'sputter'];
     const bobs: readonly (0 | 1)[] = [0, 1];
     const pulses: readonly (0 | 1)[] = [0, 1];
+    const walkSteps: readonly HeroWalkStep[] = [0, 1, 2, 3, 4, 5];
     for (const facing of facings) {
       for (const thrusterMode of modes) {
         for (const bobOffsetY of bobs) {
@@ -377,9 +427,22 @@ export class HeroSpriteRenderer {
               thrusterMode,
               flamePulse,
               hitFlash: false,
+              walkStep: 0,
             });
           }
         }
+      }
+      for (const walkStep of walkSteps) {
+        const walkBob: 0 | 1 = walkStep === 2 || walkStep === 5 ? 1 : 0;
+        this.getFrameCanvas({
+          facing,
+          hasHat: true,
+          bobOffsetY: walkBob,
+          thrusterMode: 'off',
+          flamePulse: 0,
+          hitFlash: false,
+          walkStep,
+        });
       }
     }
     return this.frameCache.size;
@@ -389,7 +452,8 @@ export class HeroSpriteRenderer {
     if (typeof document === 'undefined') {
       return null;
     }
-    const key = `${spec.facing}:${spec.hasHat ? 1 : 0}:${spec.bobOffsetY}:${spec.thrusterMode}:${spec.flamePulse}:${spec.hitFlash ? 1 : 0}`;
+    const walkStep = spec.walkStep ?? 0;
+    const key = `${spec.facing}:${spec.hasHat ? 1 : 0}:${spec.bobOffsetY}:${spec.thrusterMode}:${spec.flamePulse}:${spec.hitFlash ? 1 : 0}:${walkStep}`;
     const cached = this.frameCache.get(key);
     if (cached) {
       return cached;
@@ -431,6 +495,10 @@ export class HeroSpriteRenderer {
     ) {
       thrusterMode = 'sputter';
     }
+    const isWalking = options.state === 'GroundWalk' && thrusterMode === 'off';
+    const walkStep: HeroWalkStep = isWalking
+      ? ((Math.floor(tickCount / 6) % 6) as HeroWalkStep)
+      : 0;
     const bobDivisor =
       thrusterMode === 'boost'
         ? 4
@@ -441,13 +509,21 @@ export class HeroSpriteRenderer {
             : 10;
     const pulseDivisor = thrusterMode === 'boost' ? 3 : 4;
     const bobCycle = Math.floor(tickCount / bobDivisor) % 4;
+    const bobOffsetY: 0 | 1 = isWalking
+      ? walkStep === 2 || walkStep === 5
+        ? 1
+        : 0
+      : bobCycle === 1 || bobCycle === 2
+        ? 1
+        : 0;
     const spec: HeroSpriteFrameSpec = {
       facing: options.facing ?? 1,
       hasHat: options.hasHat ?? true,
-      bobOffsetY: bobCycle === 1 || bobCycle === 2 ? 1 : 0,
+      bobOffsetY,
       thrusterMode,
       flamePulse: Math.floor(tickCount / pulseDivisor) % 2 === 0 ? 0 : 1,
       hitFlash: Boolean(options.hitFlash),
+      walkStep,
     };
     const frame = this.getFrameCanvas(spec);
     if (!frame) {

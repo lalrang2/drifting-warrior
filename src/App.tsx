@@ -4,6 +4,7 @@ import type { ActiveMode, PlayerMovementState, RegionId } from './data/schemas';
 import {
   HERO_DEFAULT_MAX_STAMINA,
   HERO_LOW_STAMINA_THRESHOLD,
+  HERO_STAMINA_UNLOCK_THRESHOLD,
   LOW_CROWN_WORLD_HEIGHT,
   LOW_CROWN_WORLD_WIDTH,
   PixelCanvas,
@@ -34,6 +35,7 @@ interface ShellHudStatus {
   maxStamina: number;
   isStaminaLocked: boolean;
   isLowStamina: boolean;
+  grounded: boolean;
   movementState: PlayerMovementState;
 }
 
@@ -90,6 +92,7 @@ export function App() {
       maxStamina: HERO_DEFAULT_MAX_STAMINA,
       isStaminaLocked: false,
       isLowStamina: false,
+      grounded: false,
       movementState: 'AirborneDrift',
     };
   });
@@ -136,15 +139,22 @@ export function App() {
 
     let lastSyncedHalfStamina = Math.round(heroEntity.stamina * 2);
     let lastSyncedLocked = heroEntity.isStaminaLocked;
+    let lastSyncedLow = heroEntity.isLowStamina();
+    let lastSyncedGrounded = heroEntity.grounded;
     let lastSyncedMovementState = heroEntity.state;
 
     const syncReactHud = (loopRef: ReturnType<typeof createGameLoop>): void => {
       const safeStamina = Number.isFinite(heroEntity.stamina) ? heroEntity.stamina : 0;
-      const safeMaxStamina = Number.isFinite(heroEntity.maxStamina) && heroEntity.maxStamina > 0
-        ? heroEntity.maxStamina
-        : HERO_DEFAULT_MAX_STAMINA;
+      const safeMaxStamina =
+        Number.isFinite(heroEntity.maxStamina) && heroEntity.maxStamina > 0
+          ? heroEntity.maxStamina
+          : HERO_DEFAULT_MAX_STAMINA;
+      const isLowNow =
+        safeStamina < HERO_LOW_STAMINA_THRESHOLD || heroEntity.isStaminaLocked;
       lastSyncedHalfStamina = Math.round(safeStamina * 2);
       lastSyncedLocked = heroEntity.isStaminaLocked;
+      lastSyncedLow = isLowNow;
+      lastSyncedGrounded = heroEntity.grounded;
       lastSyncedMovementState = heroEntity.state;
       setHudStatus({
         fps: Math.round(loopRef.getFps()),
@@ -159,7 +169,8 @@ export function App() {
         stamina: safeStamina,
         maxStamina: safeMaxStamina,
         isStaminaLocked: heroEntity.isStaminaLocked,
-        isLowStamina: safeStamina < HERO_LOW_STAMINA_THRESHOLD || heroEntity.isStaminaLocked,
+        isLowStamina: isLowNow,
+        grounded: heroEntity.grounded,
         movementState: heroEntity.state,
       });
     };
@@ -194,16 +205,28 @@ export function App() {
         playerController.update(inputManager, dt);
         heroEntity.updateRenderState(dt);
         pixelCanvas.getParticlePool().emitHeroThrusterExhaust(heroEntity, dt);
+        pixelCanvas.getParticlePool().emitHeroFootstepDust(heroEntity, dt);
         pixelCanvas.getParticlePool().update(dt);
         camera.update(heroEntity.getCameraTarget(), dt);
         inputManager.endStep(dt);
 
         const currentHalfStamina = Math.round(heroEntity.stamina * 2);
+        const currentLow = heroEntity.isLowStamina();
         const stateOrLockChanged =
           heroEntity.isStaminaLocked !== lastSyncedLocked ||
+          currentLow !== lastSyncedLow ||
+          heroEntity.grounded !== lastSyncedGrounded ||
           heroEntity.state !== lastSyncedMovementState;
         const staminaChanged = currentHalfStamina !== lastSyncedHalfStamina;
-        if (slotChanged || stateOrLockChanged || (staminaChanged && gameLoop.getTickCount() % 3 === 0)) {
+        const hitStaminaEdge =
+          staminaChanged &&
+          (heroEntity.stamina <= 0 || heroEntity.stamina >= heroEntity.maxStamina);
+        if (
+          slotChanged ||
+          stateOrLockChanged ||
+          hitStaminaEdge ||
+          (staminaChanged && gameLoop.getTickCount() % 3 === 0)
+        ) {
           syncReactHud(gameLoop);
         }
       },
@@ -299,8 +322,17 @@ export function App() {
     0,
     Math.min(100, (HERO_LOW_STAMINA_THRESHOLD / safeMaxStamina) * 100),
   );
+  const unlockThresholdPercent = Math.max(
+    0,
+    Math.min(100, (HERO_STAMINA_UNLOCK_THRESHOLD / safeMaxStamina) * 100),
+  );
   const staminaDisplayValue = Math.round(safeStamina);
   const maxStaminaDisplayValue = Math.round(safeMaxStamina);
+  const staminaLabel = hudStatus.isStaminaLocked
+    ? 'LOCKED'
+    : hudStatus.grounded && safeStamina < safeMaxStamina
+      ? 'RECHARGE'
+      : 'THRUST';
 
   return (
     <main style={shellStyle} data-testid="app-shell">
@@ -397,6 +429,8 @@ export function App() {
               data-testid="stamina-hud"
               data-low-stamina={hudStatus.isLowStamina ? 'true' : 'false'}
               data-stamina-locked={hudStatus.isStaminaLocked ? 'true' : 'false'}
+              data-grounded={hudStatus.grounded ? 'true' : 'false'}
+              data-movement-state={hudStatus.movementState}
               data-warning-pulse={hudStatus.isLowStamina ? 'amber' : 'none'}
               style={{
                 width: '164px',
@@ -456,7 +490,7 @@ export function App() {
                       <rect x="4.5" y="6.7" width="1" height="1" fill={UI_PALETTE.outlineIndigo} />
                     </svg>
                   ) : null}
-                  <span>{hudStatus.isStaminaLocked ? 'LOCKED' : 'THRUST'}</span>
+                  <span>{staminaLabel}</span>
                 </span>
                 <span
                   style={{
@@ -496,6 +530,19 @@ export function App() {
                       : 'none',
                   }}
                 />
+                {hudStatus.isStaminaLocked ? (
+                  <div
+                    style={{
+                      position: 'absolute',
+                      top: 0,
+                      bottom: 0,
+                      left: `${unlockThresholdPercent}%`,
+                      width: '1px',
+                      backgroundColor: UI_PALETTE.panelHighlight,
+                      opacity: 0.9,
+                    }}
+                  />
+                ) : null}
                 <div
                   style={{
                     position: 'absolute',

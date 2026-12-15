@@ -7,6 +7,7 @@ export const MAX_PARTICLE_POOL_SIZE = 240;
 export const HERO_LEFT_NOZZLE_OFFSET_X = -8.5;
 export const HERO_RIGHT_NOZZLE_OFFSET_X = 7.5;
 export const HERO_NOZZLE_OFFSET_Y = 8;
+export const HERO_FOOTSTEP_DUST_INTERVAL_SEC = 0.18;
 
 export type ParticleKind =
   | 'thrusterFlame'
@@ -160,6 +161,7 @@ export class ParticlePool {
   private exhaustStepCounter = 0;
   private nozzleToggle = 0;
   private lastExhaustState: PlayerMovementState | null = null;
+  private footstepAccumulatorSec = 0;
 
   constructor(capacity = MAX_PARTICLE_POOL_SIZE) {
     const clamped = Math.max(1, Math.min(MAX_PARTICLE_POOL_SIZE, Math.floor(capacity)));
@@ -184,6 +186,7 @@ export class ParticlePool {
     this.exhaustStepCounter = 0;
     this.nozzleToggle = 0;
     this.lastExhaustState = null;
+    this.footstepAccumulatorSec = 0;
   }
 
   public spawn(options: ParticleSpawnOptions): Particle {
@@ -247,6 +250,48 @@ export class ParticlePool {
         alphaEnd: 0,
       });
     }
+  }
+
+  public emitHeroFootstepDust(hero: HeroEntity, dt: number): number {
+    if (!hero.grounded || hero.state !== 'GroundWalk' || Math.abs(hero.vx) <= 25) {
+      this.footstepAccumulatorSec = 0;
+      return 0;
+    }
+    const safeDt = clampValue(sanitizeFinite(dt, 0), 0, 0.1);
+    if (safeDt <= 0) {
+      return 0;
+    }
+    this.footstepAccumulatorSec += safeDt;
+    if (this.footstepAccumulatorSec < HERO_FOOTSTEP_DUST_INTERVAL_SEC) {
+      return 0;
+    }
+    const bounds = hero.getHitboxBounds();
+    const moveDir = Math.sign(hero.vx) || hero.facing;
+    let spawned = 0;
+    while (this.footstepAccumulatorSec >= HERO_FOOTSTEP_DUST_INTERVAL_SEC) {
+      this.footstepAccumulatorSec -= HERO_FOOTSTEP_DUST_INTERVAL_SEC;
+      for (let i = 0; i < 2; i += 1) {
+        this.spawn({
+          kind: 'dust',
+          x: hero.x - moveDir * (3 + this.nextUnit() * 3),
+          y: bounds.bottom - 1 - this.nextUnit(),
+          vx: -moveDir * (12 + this.nextUnit() * 14),
+          vy: -8 - this.nextUnit() * 10,
+          ay: 55,
+          drag: 4.5,
+          maxLifeSec: 0.18 + this.nextUnit() * 0.08,
+          sizeStart: i === 0 ? 2 : 1,
+          sizeEnd: 1,
+          colorStart: HERO_PALETTE.hatLight,
+          colorMid: HERO_PALETTE.hatShadow,
+          colorEnd: HERO_PALETTE.nozzleMid,
+          alphaStart: 0.75,
+          alphaEnd: 0,
+        });
+        spawned += 1;
+      }
+    }
+    return spawned;
   }
 
   public emitHeroThrusterExhaust(hero: HeroEntity, dt: number): number {

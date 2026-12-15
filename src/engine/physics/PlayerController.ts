@@ -33,7 +33,13 @@ export const FLIGHT_AIR_DRAG = 2.4;
 export const FLIGHT_GRAVITY = 55;
 export const FLIGHT_UPWARD_GRAVITY_CUTOFF = -0.05;
 export const FLIGHT_MICRO_DRIFT_EPSILON = 0.05;
+
+export const GROUND_WALK_SPEED = 115;
+export const GROUND_WALK_ACCEL = 950;
 export const GROUND_STOP_DECEL = 1100;
+export const GROUND_SLOPE_UPHILL_SCALE = 0.9;
+export const GROUND_SLOPE_DOWNHILL_SCALE = 1.05;
+export const GROUND_WALK_STATE_THRESHOLD = 2;
 
 export const STAMINA_FALL_GRAVITY = 720;
 export const STAMINA_FALL_TERMINAL_VEL = 340;
@@ -49,6 +55,7 @@ export const STAMINA_DRAIN_HOVER = 14;
 export const STAMINA_DRAIN_THRUST = 20;
 export const STAMINA_DRAIN_BOOST = 38;
 export const STAMINA_REGEN_GROUND = 55;
+export const STAMINA_REGEN_GROUND_EXPANDED = 70;
 export const STAMINA_REGEN_GLIDE = 8;
 export const STAMINA_LOW_WARNING_THRESHOLD = HERO_LOW_STAMINA_THRESHOLD;
 export const STAMINA_UNLOCK_THRESHOLD = HERO_STAMINA_UNLOCK_THRESHOLD;
@@ -69,6 +76,7 @@ export interface StaminaRateContext {
   isBoosting: boolean;
   isHovering: boolean;
   state: PlayerMovementState;
+  hasStaminaExpansionArt?: boolean;
 }
 
 export interface PlayerClampedEdge {
@@ -154,7 +162,9 @@ export function computeStaminaRatePerSec(ctx: StaminaRateContext): number {
     return -STAMINA_DRAIN_THRUST;
   }
   if (ctx.grounded) {
-    return STAMINA_REGEN_GROUND;
+    return ctx.hasStaminaExpansionArt
+      ? STAMINA_REGEN_GROUND_EXPANDED
+      : STAMINA_REGEN_GROUND;
   }
   if (!ctx.isStaminaLocked) {
     return STAMINA_REGEN_GLIDE;
@@ -273,7 +283,7 @@ export class PlayerController {
       } else if (!this.hero.isStaminaLocked && this.hero.state === 'StaminaFall') {
         this.hero.setMovementState(
           this.hero.grounded
-            ? Math.abs(this.hero.vx) > 2
+            ? Math.abs(this.hero.vx) > GROUND_WALK_STATE_THRESHOLD
               ? 'GroundWalk'
               : 'GroundIdle'
             : 'AirborneDrift',
@@ -407,6 +417,7 @@ export class PlayerController {
       dirY = -1;
     }
 
+    const hasStaminaExpansionArt = this.hero.unlockedArts.includes(1);
     const staminaRatePerSec = computeStaminaRatePerSec({
       grounded: wasGrounded && !takingOffFromGround,
       isStaminaLocked: previousLocked,
@@ -414,6 +425,7 @@ export class PlayerController {
       isBoosting,
       isHovering,
       state: previousState,
+      hasStaminaExpansionArt,
     });
 
     let nextStamina = previousStamina;
@@ -461,12 +473,7 @@ export class PlayerController {
           }
         }
       } else if (wasGrounded && !takingOffFromGround) {
-        const decelStep = GROUND_STOP_DECEL * safeDt;
-        if (Math.abs(vx) <= decelStep) {
-          vx = 0;
-        } else {
-          vx -= Math.sign(vx) * decelStep;
-        }
+        vx = this.stepGroundHorizontalVelocity(vx, steerX, safeDt);
         vy = 0;
       } else if (inStaminaFall) {
         if (steerX !== 0) {
@@ -560,7 +567,8 @@ export class PlayerController {
     vx = clamped.vx;
     vy = clamped.vy;
 
-    const facingInput = inStaminaFall ? steerX : dirX;
+    const facingInput =
+      inStaminaFall || (wasGrounded && !takingOffFromGround) ? steerX : dirX;
     if (facingInput > 0.05) {
       this.hero.setFacing(1);
     } else if (facingInput < -0.05) {
@@ -572,12 +580,13 @@ export class PlayerController {
     if (previousState !== 'ScriptedCutscene' && previousState !== 'Possessing') {
       if (nextLocked) {
         nextState = groundedNow
-          ? Math.abs(vx) > 2
+          ? Math.abs(vx) > GROUND_WALK_STATE_THRESHOLD
             ? 'GroundWalk'
             : 'GroundIdle'
           : 'StaminaFall';
       } else if (groundedNow) {
-        nextState = Math.abs(vx) > 2 ? 'GroundWalk' : 'GroundIdle';
+        nextState =
+          Math.abs(vx) > GROUND_WALK_STATE_THRESHOLD ? 'GroundWalk' : 'GroundIdle';
       } else if (isBoosting) {
         nextState = 'AirborneBoost';
       } else if (isThrusting) {
@@ -620,6 +629,11 @@ export class PlayerController {
         sfxId: 'thruster_sputter',
         volume: nextLocked ? 0.65 : 0.4,
       });
+    } else if (previousLocked && !nextLocked) {
+      this.eventBus?.emit('audio:sfxRequested', {
+        sfxId: 'thruster_unlock',
+        volume: 0.45,
+      });
     }
 
     const result: PlayerControllerStepResult = {
@@ -658,6 +672,59 @@ export class PlayerController {
 
   public getSnapshot(): QaPlayerSnapshot {
     return this.hero.getQaSnapshot();
+  }
+
+  private stepGroundHorizontalVelocity(
+    vx: number,
+    steerX: number,
+    dt: number,
+  ): number {
+    if (steerX === 0) {
+      const decelStep = GROUND_STOP_DECEL * dt;
+      if (Math.abs(vx) <= decelStep) {
+        return 0;
+      }
+      return vx - Math.sign(vx) * decelStep;
+    }
+
+    let maxWalkSpeed = GROUND_WALK_SPEED;
+    if (
+      this.lastCollisionResult?.onSlope &&
+      this.lastCollisionResult.slopeDir !== 0
+    ) {
+      const moveDir = Math.sign(steerX);
+      if (moveDir === this.lastCollisionResult.slopeDir) {
+        maxWalkSpeed *= GROUND_SLOPE_UPHILL_SCALE;
+      } else if (moveDir === -this.lastCollisionResult.slopeDir) {
+        maxWalkSpeed *= GROUND_SLOPE_DOWNHILL_SCALE;
+      }
+    }
+
+    const targetVx = steerX * maxWalkSpeed;
+    if (vx === 0 || Math.sign(vx) === Math.sign(targetVx)) {
+      if (Math.abs(vx) < Math.abs(targetVx)) {
+        const accelStep = GROUND_WALK_ACCEL * dt;
+        if (Math.abs(targetVx - vx) <= accelStep) {
+          return targetVx;
+        }
+        return vx + Math.sign(targetVx) * accelStep;
+      }
+      const decelStep = GROUND_STOP_DECEL * dt;
+      if (Math.abs(vx - targetVx) <= decelStep) {
+        return targetVx;
+      }
+      return vx - Math.sign(vx) * decelStep;
+    }
+
+    const decelStep = GROUND_STOP_DECEL * dt;
+    const absVx = Math.abs(vx);
+    if (absVx <= decelStep) {
+      const brakeDt = absVx / GROUND_STOP_DECEL;
+      const remainDt = Math.max(0, dt - brakeDt);
+      const accelStep = GROUND_WALK_ACCEL * remainDt;
+      return Math.sign(targetVx) * Math.min(Math.abs(targetVx), accelStep);
+    }
+    return vx - Math.sign(vx) * decelStep;
   }
 
   private getCombinedStaticColliders(): readonly CollisionRect[] {
