@@ -1,4 +1,5 @@
 import type { PlayerMovementState } from '../../data/schemas';
+import { GROUND_JUMP_APEX_VY_THRESHOLD } from '../physics/GroundJumpLogic';
 
 export const HERO_SPRITE_WIDTH = 24;
 export const HERO_SPRITE_HEIGHT = 24;
@@ -12,6 +13,7 @@ export const HERO_NOZZLE_HEIGHT = 4;
 export type HeroFacing = 1 | -1;
 export type HeroThrusterVisualMode = 'off' | 'thrust' | 'boost' | 'sputter';
 export type HeroWalkStep = 0 | 1 | 2 | 3 | 4 | 5;
+export type HeroJumpPose = 'none' | 'rise' | 'apex';
 export type HeroPixelGrid = Array<Array<string | null>>;
 
 export interface HeroSpritePalette {
@@ -76,6 +78,7 @@ export interface HeroSpriteFrameSpec {
   flamePulse: 0 | 1;
   hitFlash: boolean;
   walkStep?: HeroWalkStep;
+  jumpPose?: HeroJumpPose;
 }
 
 export interface HeroSpriteDrawOptions {
@@ -89,6 +92,8 @@ export interface HeroSpriteDrawOptions {
   scaleY?: number;
   tiltRad?: number;
   hitFlash?: boolean;
+  vy?: number;
+  jumpPose?: HeroJumpPose;
 }
 
 const HAT_PATTERN: readonly string[] = [
@@ -240,7 +245,7 @@ function paintNozzleFlame(
   }
 }
 
-function paintWalkBoot(
+function paintBoot(
   grid: HeroPixelGrid,
   x0: number,
   y0: number,
@@ -281,8 +286,29 @@ function paintWalkFeet(
     frontX = HERO_SPRITE_WIDTH - 2 - frontX;
     backX = HERO_SPRITE_WIDTH - 2 - backX;
   }
-  paintWalkBoot(grid, backX, footY, palette, spec.hitFlash);
-  paintWalkBoot(grid, frontX, footY, palette, spec.hitFlash);
+  paintBoot(grid, backX, footY, palette, spec.hitFlash);
+  paintBoot(grid, frontX, footY, palette, spec.hitFlash);
+}
+
+function paintJumpFeet(
+  grid: HeroPixelGrid,
+  spec: HeroSpriteFrameSpec,
+  palette: HeroSpritePalette,
+): void {
+  const jumpPose = spec.jumpPose ?? 'none';
+  if (jumpPose === 'none') {
+    return;
+  }
+  let frontX = jumpPose === 'rise' ? 13 : 14;
+  let backX = jumpPose === 'rise' ? 9 : 8;
+  const frontY = jumpPose === 'rise' ? 20 : 22;
+  const backY = jumpPose === 'rise' ? 21 : 22;
+  if (spec.facing === -1) {
+    frontX = HERO_SPRITE_WIDTH - 2 - frontX;
+    backX = HERO_SPRITE_WIDTH - 2 - backX;
+  }
+  paintBoot(grid, backX, backY, palette, spec.hitFlash);
+  paintBoot(grid, frontX, frontY, palette, spec.hitFlash);
 }
 
 export function resolveHeroThrusterMode(state?: PlayerMovementState): HeroThrusterVisualMode {
@@ -292,13 +318,28 @@ export function resolveHeroThrusterMode(state?: PlayerMovementState): HeroThrust
       return 'boost';
     case 'AirborneThrust':
     case 'AirborneDrift':
-    case 'GroundJump':
       return 'thrust';
     case 'StaminaFall':
       return 'sputter';
     default:
       return 'off';
   }
+}
+
+export function resolveHeroJumpPose(
+  options: HeroSpriteDrawOptions,
+  tickCount = 0,
+): HeroJumpPose {
+  if (options.state !== 'GroundJump') {
+    return 'none';
+  }
+  if (options.jumpPose && options.jumpPose !== 'none') {
+    return options.jumpPose;
+  }
+  if (typeof options.vy === 'number' && Number.isFinite(options.vy)) {
+    return options.vy < -GROUND_JUMP_APEX_VY_THRESHOLD ? 'rise' : 'apex';
+  }
+  return Math.floor(tickCount / 10) % 2 === 0 ? 'rise' : 'apex';
 }
 
 export function buildHeroPixelGrid(
@@ -308,6 +349,7 @@ export function buildHeroPixelGrid(
   const grid: HeroPixelGrid = Array.from({ length: HERO_SPRITE_HEIGHT }, () =>
     Array<string | null>(HERO_SPRITE_WIDTH).fill(null),
   );
+  const jumpPose = spec.jumpPose ?? 'none';
   const bodyY = BODY_TOP + spec.bobOffsetY;
   const visorLeft = spec.facing === 1 ? 4 : 2;
   const visorRight = visorLeft + 7;
@@ -363,6 +405,7 @@ export function buildHeroPixelGrid(
   }
 
   paintWalkFeet(grid, spec, palette);
+  paintJumpFeet(grid, spec, palette);
 
   const nozzleY = NOZZLE_TOP + spec.bobOffsetY;
   paintNozzle(grid, LEFT_NOZZLE_X, nozzleY, spec.thrusterMode, spec.flamePulse, palette);
@@ -371,7 +414,8 @@ export function buildHeroPixelGrid(
   paintNozzleFlame(grid, RIGHT_NOZZLE_X, nozzleY + HERO_NOZZLE_HEIGHT, spec.thrusterMode, spec.flamePulse, palette);
 
   if (spec.hasHat) {
-    const hatY = HAT_TOP + spec.bobOffsetY;
+    const hatLift = jumpPose === 'rise' ? -1 : 0;
+    const hatY = HAT_TOP + spec.bobOffsetY + hatLift;
     for (let hy = 0; hy < HERO_HAT_HEIGHT; hy += 1) {
       const row = HAT_PATTERN[hy];
       for (let hx = 0; hx < HERO_HAT_WIDTH; hx += 1) {
@@ -416,6 +460,7 @@ export class HeroSpriteRenderer {
     const bobs: readonly (0 | 1)[] = [0, 1];
     const pulses: readonly (0 | 1)[] = [0, 1];
     const walkSteps: readonly HeroWalkStep[] = [0, 1, 2, 3, 4, 5];
+    const jumpPoses: readonly HeroJumpPose[] = ['rise', 'apex'];
     for (const facing of facings) {
       for (const thrusterMode of modes) {
         for (const bobOffsetY of bobs) {
@@ -428,6 +473,7 @@ export class HeroSpriteRenderer {
               flamePulse,
               hitFlash: false,
               walkStep: 0,
+              jumpPose: 'none',
             });
           }
         }
@@ -442,6 +488,19 @@ export class HeroSpriteRenderer {
           flamePulse: 0,
           hitFlash: false,
           walkStep,
+          jumpPose: 'none',
+        });
+      }
+      for (const jumpPose of jumpPoses) {
+        this.getFrameCanvas({
+          facing,
+          hasHat: true,
+          bobOffsetY: jumpPose === 'apex' ? 1 : 0,
+          thrusterMode: 'off',
+          flamePulse: 0,
+          hitFlash: false,
+          walkStep: 0,
+          jumpPose,
         });
       }
     }
@@ -453,7 +512,8 @@ export class HeroSpriteRenderer {
       return null;
     }
     const walkStep = spec.walkStep ?? 0;
-    const key = `${spec.facing}:${spec.hasHat ? 1 : 0}:${spec.bobOffsetY}:${spec.thrusterMode}:${spec.flamePulse}:${spec.hitFlash ? 1 : 0}:${walkStep}`;
+    const jumpPose = spec.jumpPose ?? 'none';
+    const key = `${spec.facing}:${spec.hasHat ? 1 : 0}:${spec.bobOffsetY}:${spec.thrusterMode}:${spec.flamePulse}:${spec.hitFlash ? 1 : 0}:${walkStep}:${jumpPose}`;
     const cached = this.frameCache.get(key);
     if (cached) {
       return cached;
@@ -495,6 +555,7 @@ export class HeroSpriteRenderer {
     ) {
       thrusterMode = 'sputter';
     }
+    const jumpPose = resolveHeroJumpPose(options, tickCount);
     const isWalking = options.state === 'GroundWalk' && thrusterMode === 'off';
     const walkStep: HeroWalkStep = isWalking
       ? ((Math.floor(tickCount / 6) % 6) as HeroWalkStep)
@@ -509,13 +570,18 @@ export class HeroSpriteRenderer {
             : 10;
     const pulseDivisor = thrusterMode === 'boost' ? 3 : 4;
     const bobCycle = Math.floor(tickCount / bobDivisor) % 4;
-    const bobOffsetY: 0 | 1 = isWalking
-      ? walkStep === 2 || walkStep === 5
-        ? 1
-        : 0
-      : bobCycle === 1 || bobCycle === 2
-        ? 1
-        : 0;
+    const bobOffsetY: 0 | 1 =
+      jumpPose !== 'none'
+        ? jumpPose === 'apex'
+          ? 1
+          : 0
+        : isWalking
+          ? walkStep === 2 || walkStep === 5
+            ? 1
+            : 0
+          : bobCycle === 1 || bobCycle === 2
+            ? 1
+            : 0;
     const spec: HeroSpriteFrameSpec = {
       facing: options.facing ?? 1,
       hasHat: options.hasHat ?? true,
@@ -524,6 +590,7 @@ export class HeroSpriteRenderer {
       flamePulse: Math.floor(tickCount / pulseDivisor) % 2 === 0 ? 0 : 1,
       hitFlash: Boolean(options.hitFlash),
       walkStep,
+      jumpPose,
     };
     const frame = this.getFrameCanvas(spec);
     if (!frame) {

@@ -8,6 +8,8 @@ export const HERO_LEFT_NOZZLE_OFFSET_X = -8.5;
 export const HERO_RIGHT_NOZZLE_OFFSET_X = 7.5;
 export const HERO_NOZZLE_OFFSET_Y = 8;
 export const HERO_FOOTSTEP_DUST_INTERVAL_SEC = 0.18;
+export const HERO_JUMP_TAKEOFF_DUST_COUNT = 7;
+export const HERO_LANDING_DUST_COUNT = 6;
 
 export type ParticleKind =
   | 'thrusterFlame'
@@ -67,6 +69,7 @@ export interface ParticlePoolSnapshot {
   thrusterFlameCount: number;
   boostFlareCount: number;
   sputterSmokeCount: number;
+  dustCount: number;
 }
 
 export interface HeroNozzlePositions {
@@ -141,7 +144,6 @@ function resolveExhaustEmissionRate(
     case 'AirDash':
       return 96;
     case 'AirborneThrust':
-    case 'GroundJump':
       return 56;
     case 'StaminaFall':
       return 36;
@@ -227,7 +229,7 @@ export class ParticlePool {
     return p;
   }
 
-  public emitDustBurst(x: number, y: number, count = 6): void {
+  public emitDustBurst(x: number, y: number, count = HERO_LANDING_DUST_COUNT): number {
     const total = Math.max(1, Math.min(24, Math.floor(count)));
     for (let i = 0; i < total; i += 1) {
       const side = i % 2 === 0 ? -1 : 1;
@@ -250,6 +252,46 @@ export class ParticlePool {
         alphaEnd: 0,
       });
     }
+    return total;
+  }
+
+  public emitHeroJumpTakeoffDust(
+    hero: HeroEntity,
+    count = HERO_JUMP_TAKEOFF_DUST_COUNT,
+  ): number {
+    const bounds = hero.getHitboxBounds();
+    const total = Math.max(1, Math.min(16, Math.floor(count)));
+    const carryVx = clampValue(hero.vx * 0.18, -22, 22);
+    for (let i = 0; i < total; i += 1) {
+      const side = i % 2 === 0 ? -1 : 1;
+      const spreadSpeed = 20 + this.nextUnit() * 30;
+      this.spawn({
+        kind: 'dust',
+        x: hero.x + side * (1.5 + this.nextUnit() * 4.5),
+        y: bounds.bottom - 1 - this.nextUnit() * 1.5,
+        vx: side * spreadSpeed - carryVx,
+        vy: -14 - this.nextUnit() * 20,
+        ay: 75,
+        drag: 4.2,
+        maxLifeSec: 0.2 + this.nextUnit() * 0.12,
+        sizeStart: i % 3 === 0 ? 2 : 1,
+        sizeEnd: 1,
+        colorStart: HERO_PALETTE.hatLight,
+        colorMid: HERO_PALETTE.hatShadow,
+        colorEnd: HERO_PALETTE.nozzleMid,
+        alphaStart: 0.88,
+        alphaEnd: 0,
+      });
+    }
+    return total;
+  }
+
+  public emitHeroLandingDust(
+    hero: HeroEntity,
+    count = HERO_LANDING_DUST_COUNT,
+  ): number {
+    const bounds = hero.getHitboxBounds();
+    return this.emitDustBurst(hero.x, bounds.bottom, count);
   }
 
   public emitHeroFootstepDust(hero: HeroEntity, dt: number): number {
@@ -295,7 +337,7 @@ export class ParticlePool {
   }
 
   public emitHeroThrusterExhaust(hero: HeroEntity, dt: number): number {
-    if (hero.grounded) {
+    if (hero.grounded || hero.state === 'GroundJump') {
       this.exhaustAccumulatorSec = 0;
       this.lastExhaustState = hero.state;
       return 0;
@@ -377,7 +419,7 @@ export class ParticlePool {
           sizeStart: this.exhaustStepCounter % 4 === 0 ? 3 : 2,
           sizeEnd: 1,
           colorStart: isTealPrimary ? HERO_PALETTE.flameCore : HERO_PALETTE.flameGold,
-          colorMid: isTealPrimary ? HERO_PALETTE.flameBoost : HERO_PALETTE.flameBoost,
+          colorMid: HERO_PALETTE.flameBoost,
           colorEnd: isTealPrimary ? HERO_PALETTE.bodyShadow : HERO_PALETTE.flameTip,
           alphaStart: 0.98,
           alphaEnd: 0,
@@ -406,7 +448,7 @@ export class ParticlePool {
           });
           spawned += 1;
         }
-      } else if (hero.state === 'AirborneThrust' || hero.state === 'GroundJump') {
+      } else if (hero.state === 'AirborneThrust') {
         const speed = 44 + this.nextUnit() * 24;
         const lowStaminaSputter = hero.stamina < 25 && this.exhaustStepCounter % 3 === 0;
         this.spawn({
@@ -547,6 +589,7 @@ export class ParticlePool {
     let thrusterFlameCount = 0;
     let boostFlareCount = 0;
     let sputterSmokeCount = 0;
+    let dustCount = 0;
 
     for (let i = 0; i < this.activeCount; i += 1) {
       const kind = this.particles[i].kind;
@@ -556,6 +599,8 @@ export class ParticlePool {
         boostFlareCount += 1;
       } else if (kind === 'sputterSmoke') {
         sputterSmokeCount += 1;
+      } else if (kind === 'dust') {
+        dustCount += 1;
       }
     }
 
@@ -565,6 +610,7 @@ export class ParticlePool {
       thrusterFlameCount,
       boostFlareCount,
       sputterSmokeCount,
+      dustCount,
     };
   }
 
