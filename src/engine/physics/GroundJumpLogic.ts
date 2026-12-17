@@ -150,6 +150,12 @@ export class GroundJumpTracker {
     this.prevJumpHeld = false;
   }
 
+  public cancelJumpArc(): void {
+    this.jumpArcActive = false;
+    this.jumpHeldFromTakeoff = false;
+    this.earlyReleaseApplied = false;
+  }
+
   public isJumpArcActive(): boolean {
     return this.jumpArcActive;
   }

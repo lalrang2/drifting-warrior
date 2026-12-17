@@ -90,6 +90,7 @@ export interface HeroRenderState {
   movementState: PlayerMovementState;
   thrusterMode: HeroThrusterVisualMode;
   lowStamina: boolean;
+  wallContactSide: -1 | 0 | 1;
   scaleX: number;
   scaleY: number;
   tiltRad: number;
@@ -221,6 +222,7 @@ export class HeroEntity {
   private groundedPlatformId: string | null = null;
   private dropThroughTimerSec = 0;
   private dropThroughPlatformId: string | null = null;
+  private wallContactSide: -1 | 0 | 1 = 0;
 
   private thrustDirX = 0;
   private thrustDirY = 0;
@@ -322,6 +324,14 @@ export class HeroEntity {
     this.groundedPlatformId = platformId;
   }
 
+  public getWallContactSide(): -1 | 0 | 1 {
+    return this.wallContactSide;
+  }
+
+  public setWallContactSide(side: -1 | 0 | 1): void {
+    this.wallContactSide = side;
+  }
+
   public getDropThroughTimerSec(): number {
     return this.dropThroughTimerSec;
   }
@@ -341,6 +351,7 @@ export class HeroEntity {
     );
     this.grounded = false;
     this.groundedPlatformId = null;
+    this.wallContactSide = 0;
   }
 
   public advanceDropThroughTimer(dt: number): void {
@@ -402,6 +413,7 @@ export class HeroEntity {
     this.groundedPlatformId = this.grounded ? pad.id : null;
     this.dropThroughTimerSec = 0;
     this.dropThroughPlatformId = null;
+    this.wallContactSide = 0;
     this.state = this.grounded ? 'GroundIdle' : 'AirborneDrift';
     this.stamina = this.maxStamina;
     this.isStaminaLocked = false;
@@ -423,6 +435,7 @@ export class HeroEntity {
     this.groundedPlatformId = pad.id;
     this.dropThroughTimerSec = 0;
     this.dropThroughPlatformId = null;
+    this.wallContactSide = 0;
     this.state = Math.abs(this.vx) > 2 ? 'GroundWalk' : 'GroundIdle';
   }
 
@@ -475,6 +488,8 @@ export class HeroEntity {
     this.grounded = grounded;
     if (!grounded) {
       this.groundedPlatformId = null;
+    } else {
+      this.wallContactSide = 0;
     }
   }
 
@@ -529,6 +544,14 @@ export class HeroEntity {
     this.scaleTimerSec = HERO_SQUASH_RECOVER_SEC;
   }
 
+  public triggerWallBounceSquash(): void {
+    this.scaleStartX = 0.78;
+    this.scaleStartY = 1.22;
+    this.scaleX = 0.78;
+    this.scaleY = 1.22;
+    this.scaleTimerSec = HERO_SQUASH_RECOVER_SEC;
+  }
+
   public triggerHitFlash(durationSec = 0.12): void {
     this.hitFlashRemainingSec = Math.max(0, sanitizeFinite(durationSec, 0.12));
   }
@@ -563,7 +586,9 @@ export class HeroEntity {
     }
 
     let targetTilt = 0;
-    if (
+    if (this.state === 'WallSlide' && this.wallContactSide !== 0) {
+      targetTilt = -this.wallContactSide * 0.08;
+    } else if (
       !this.grounded &&
       this.state !== 'GroundJump' &&
       this.state !== 'ScriptedCutscene' &&
@@ -595,6 +620,7 @@ export class HeroEntity {
       movementState: this.state,
       thrusterMode: resolveHeroThrusterMode(this.state),
       lowStamina: this.isLowStamina(),
+      wallContactSide: this.wallContactSide,
       scaleX: this.scaleX,
       scaleY: this.scaleY,
       tiltRad: this.tiltRad,
@@ -611,6 +637,7 @@ export class HeroEntity {
       state: render.movementState,
       thrusterMode: render.thrusterMode,
       lowStamina: render.lowStamina,
+      wallContactSide: render.wallContactSide,
       tickCount: render.tickCount,
       scaleX: render.scaleX,
       scaleY: render.scaleY,
