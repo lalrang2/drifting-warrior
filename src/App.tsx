@@ -36,6 +36,7 @@ interface ShellHudStatus {
   isStaminaLocked: boolean;
   isLowStamina: boolean;
   grounded: boolean;
+  isJumping: boolean;
   movementState: PlayerMovementState;
 }
 
@@ -93,6 +94,7 @@ export function App() {
       isStaminaLocked: false,
       isLowStamina: false,
       grounded: false,
+      isJumping: false,
       movementState: 'AirborneDrift',
     };
   });
@@ -141,6 +143,7 @@ export function App() {
     let lastSyncedLocked = heroEntity.isStaminaLocked;
     let lastSyncedLow = heroEntity.isLowStamina();
     let lastSyncedGrounded = heroEntity.grounded;
+    let lastSyncedJumping = heroEntity.state === 'GroundJump';
     let lastSyncedMovementState = heroEntity.state;
 
     const syncReactHud = (loopRef: ReturnType<typeof createGameLoop>): void => {
@@ -151,10 +154,12 @@ export function App() {
           : HERO_DEFAULT_MAX_STAMINA;
       const isLowNow =
         safeStamina < HERO_LOW_STAMINA_THRESHOLD || heroEntity.isStaminaLocked;
+      const isJumpingNow = heroEntity.state === 'GroundJump';
       lastSyncedHalfStamina = Math.round(safeStamina * 2);
       lastSyncedLocked = heroEntity.isStaminaLocked;
       lastSyncedLow = isLowNow;
       lastSyncedGrounded = heroEntity.grounded;
+      lastSyncedJumping = isJumpingNow;
       lastSyncedMovementState = heroEntity.state;
       setHudStatus({
         fps: Math.round(loopRef.getFps()),
@@ -171,6 +176,7 @@ export function App() {
         isStaminaLocked: heroEntity.isStaminaLocked,
         isLowStamina: isLowNow,
         grounded: heroEntity.grounded,
+        isJumping: isJumpingNow,
         movementState: heroEntity.state,
       });
     };
@@ -205,7 +211,8 @@ export function App() {
         const stepResult = playerController.update(inputManager, dt);
         heroEntity.updateRenderState(dt);
         const particlePool = pixelCanvas.getParticlePool();
-        if (stepResult.didJump) {
+        const didTakeoffJump = stepResult.didJump || stepResult.didBufferedJump;
+        if (didTakeoffJump) {
           particlePool.emitHeroJumpTakeoffDust(heroEntity);
         } else if (stepResult.landed && !stepResult.didDropThrough) {
           particlePool.emitHeroLandingDust(heroEntity);
@@ -218,11 +225,20 @@ export function App() {
 
         const currentHalfStamina = Math.round(heroEntity.stamina * 2);
         const currentLow = heroEntity.isLowStamina();
+        const currentJumping =
+          stepResult.isJumping || heroEntity.state === 'GroundJump';
         const stateOrLockChanged =
           heroEntity.isStaminaLocked !== lastSyncedLocked ||
           currentLow !== lastSyncedLow ||
           heroEntity.grounded !== lastSyncedGrounded ||
+          currentJumping !== lastSyncedJumping ||
           heroEntity.state !== lastSyncedMovementState;
+        const jumpEventTriggered =
+          didTakeoffJump ||
+          stepResult.didCoyoteJump ||
+          stepResult.didDropThrough ||
+          stepResult.didEarlyReleaseCut ||
+          stepResult.landed;
         const staminaChanged = currentHalfStamina !== lastSyncedHalfStamina;
         const hitStaminaEdge =
           staminaChanged &&
@@ -230,6 +246,7 @@ export function App() {
         if (
           slotChanged ||
           stateOrLockChanged ||
+          jumpEventTriggered ||
           hitStaminaEdge ||
           (staminaChanged && gameLoop.getTickCount() % 3 === 0)
         ) {
@@ -334,11 +351,16 @@ export function App() {
   );
   const staminaDisplayValue = Math.round(safeStamina);
   const maxStaminaDisplayValue = Math.round(safeMaxStamina);
+  const isJumping = hudStatus.isJumping || hudStatus.movementState === 'GroundJump';
   const staminaLabel = hudStatus.isStaminaLocked
-    ? 'LOCKED'
-    : hudStatus.grounded && safeStamina < safeMaxStamina
-      ? 'RECHARGE'
-      : 'THRUST';
+    ? isJumping
+      ? 'LOCKED / JUMP'
+      : 'LOCKED'
+    : isJumping
+      ? 'JUMP'
+      : hudStatus.grounded && safeStamina < safeMaxStamina
+        ? 'RECHARGE'
+        : 'THRUST';
 
   return (
     <main style={shellStyle} data-testid="app-shell">
@@ -436,6 +458,7 @@ export function App() {
               data-low-stamina={hudStatus.isLowStamina ? 'true' : 'false'}
               data-stamina-locked={hudStatus.isStaminaLocked ? 'true' : 'false'}
               data-grounded={hudStatus.grounded ? 'true' : 'false'}
+              data-jumping={isJumping ? 'true' : 'false'}
               data-movement-state={hudStatus.movementState}
               data-warning-pulse={hudStatus.isLowStamina ? 'amber' : 'none'}
               style={{
