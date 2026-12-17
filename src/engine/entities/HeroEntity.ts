@@ -563,7 +563,12 @@ export class HeroEntity {
     }
 
     let targetTilt = 0;
-    if (!this.grounded && this.state !== 'ScriptedCutscene' && this.state !== 'Possessing') {
+    if (
+      !this.grounded &&
+      this.state !== 'GroundJump' &&
+      this.state !== 'ScriptedCutscene' &&
+      this.state !== 'Possessing'
+    ) {
       const maxTilt = isBoosting ? 0.3 : 0.24;
       const velFactor = isBoosting ? 0.00155 : 0.00145;
       const thrustLean =
@@ -611,6 +616,7 @@ export class HeroEntity {
       scaleY: render.scaleY,
       tiltRad: render.tiltRad,
       hitFlash: render.hitFlash,
+      vy: Number.isFinite(this.vy) ? this.vy : 0,
     };
   }
 

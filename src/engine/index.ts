@@ -182,6 +182,27 @@ export type {
   TileCollisionProvider,
 } from './physics/CollisionSolver';
 export {
+  GROUND_COYOTE_TIME_SEC,
+  GROUND_JUMP_AIR_BRAKE_DECEL,
+  GROUND_JUMP_AIR_STEER_ACCEL,
+  GROUND_JUMP_APEX_VY_THRESHOLD,
+  GROUND_JUMP_BUFFER_SEC,
+  GROUND_JUMP_EARLY_RELEASE_MULT,
+  GROUND_JUMP_GRAVITY,
+  GROUND_JUMP_TERMINAL_VEL,
+  GROUND_JUMP_VELOCITY,
+  GroundJumpTracker,
+  createGroundJumpTracker,
+  stepJumpAirHorizontalVelocity,
+} from './physics/GroundJumpLogic';
+export type {
+  GroundJumpPostStepInput,
+  GroundJumpPostStepResult,
+  GroundJumpPreStepInput,
+  GroundJumpPreStepResult,
+  GroundJumpSnapshot,
+} from './physics/GroundJumpLogic';
+export {
   FLIGHT_AIR_DRAG,
   FLIGHT_BOOST_ACCEL,
   FLIGHT_GRAVITY,
@@ -239,10 +260,12 @@ export {
   HeroSpriteRenderer,
   buildHeroPixelGrid,
   createHeroSpriteRenderer,
+  resolveHeroJumpPose,
   resolveHeroThrusterMode,
 } from './render/HeroSpriteRenderer';
 export type {
   HeroFacing,
+  HeroJumpPose,
   HeroPixelGrid,
   HeroSpriteDrawOptions,
   HeroSpriteFrameSpec,
@@ -273,6 +296,8 @@ export type {
 } from './render/ParallaxRenderer';
 export {
   HERO_FOOTSTEP_DUST_INTERVAL_SEC,
+  HERO_JUMP_TAKEOFF_DUST_COUNT,
+  HERO_LANDING_DUST_COUNT,
   HERO_LEFT_NOZZLE_OFFSET_X,
   HERO_NOZZLE_OFFSET_Y,
   HERO_RIGHT_NOZZLE_OFFSET_X,

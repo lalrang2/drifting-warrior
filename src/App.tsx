@@ -202,11 +202,17 @@ export function App() {
           }
         }
 
-        playerController.update(inputManager, dt);
+        const stepResult = playerController.update(inputManager, dt);
         heroEntity.updateRenderState(dt);
-        pixelCanvas.getParticlePool().emitHeroThrusterExhaust(heroEntity, dt);
-        pixelCanvas.getParticlePool().emitHeroFootstepDust(heroEntity, dt);
-        pixelCanvas.getParticlePool().update(dt);
+        const particlePool = pixelCanvas.getParticlePool();
+        if (stepResult.didJump) {
+          particlePool.emitHeroJumpTakeoffDust(heroEntity);
+        } else if (stepResult.landed && !stepResult.didDropThrough) {
+          particlePool.emitHeroLandingDust(heroEntity);
+        }
+        particlePool.emitHeroThrusterExhaust(heroEntity, dt);
+        particlePool.emitHeroFootstepDust(heroEntity, dt);
+        particlePool.update(dt);
         camera.update(heroEntity.getCameraTarget(), dt);
         inputManager.endStep(dt);
 
