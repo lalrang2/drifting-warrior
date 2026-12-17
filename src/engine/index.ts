@@ -157,6 +157,28 @@ export type {
   SolidGroundPad,
 } from './entities/HeroEntity';
 export {
+  AIR_BRAKE_DAMPING,
+  AIR_BRAKE_MICRO_DRIFT_EPSILON,
+  WALL_BOUNCE_HIT_STOP_FRAMES,
+  WALL_BOUNCE_MIN_IMPACT_SPEED,
+  WALL_BOUNCE_MIN_NORMAL_SPEED,
+  WALL_BOUNCE_RESTITUTION,
+  WALL_SLIDE_CONTACT_PROBE_PX,
+  WALL_SLIDE_MAX_DOWN_SPEED,
+  WALL_SLIDE_MIN_OVERLAP_PX,
+  applyAirBrakeDamping,
+  clampWallSlideDownwardSpeed,
+  evaluateElasticWallBounce,
+  probeAdjacentWallContact,
+} from './physics/AirBrakeWallLogic';
+export type {
+  AirBrakeDampingResult,
+  WallBounceEvalInput,
+  WallBounceEvalResult,
+  WallContactProbeResult,
+  WallContactSide,
+} from './physics/AirBrakeWallLogic';
+export {
   COLLISION_CORNER_NUDGE_MAX_PX,
   COLLISION_DROP_THROUGH_DURATION_SEC,
   COLLISION_GROUND_PROBE_PX,
@@ -295,12 +317,15 @@ export type {
   ParallaxRendererOptions,
 } from './render/ParallaxRenderer';
 export {
+  HERO_AIR_BRAKE_MIST_INTERVAL_SEC,
   HERO_FOOTSTEP_DUST_INTERVAL_SEC,
   HERO_JUMP_TAKEOFF_DUST_COUNT,
   HERO_LANDING_DUST_COUNT,
   HERO_LEFT_NOZZLE_OFFSET_X,
   HERO_NOZZLE_OFFSET_Y,
   HERO_RIGHT_NOZZLE_OFFSET_X,
+  HERO_WALL_BOUNCE_DUST_COUNT,
+  HERO_WALL_SLIDE_DUST_INTERVAL_SEC,
   MAX_PARTICLE_POOL_SIZE,
   ParticlePool,
   computeHeroNozzlePositions,

@@ -37,6 +37,8 @@ interface ShellHudStatus {
   isLowStamina: boolean;
   grounded: boolean;
   isJumping: boolean;
+  isAirBraking: boolean;
+  isWallSliding: boolean;
   movementState: PlayerMovementState;
 }
 
@@ -95,6 +97,8 @@ export function App() {
       isLowStamina: false,
       grounded: false,
       isJumping: false,
+      isAirBraking: false,
+      isWallSliding: false,
       movementState: 'AirborneDrift',
     };
   });
@@ -144,6 +148,8 @@ export function App() {
     let lastSyncedLow = heroEntity.isLowStamina();
     let lastSyncedGrounded = heroEntity.grounded;
     let lastSyncedJumping = heroEntity.state === 'GroundJump';
+    let lastSyncedAirBraking = heroEntity.state === 'AirBrake';
+    let lastSyncedWallSliding = heroEntity.state === 'WallSlide';
     let lastSyncedMovementState = heroEntity.state;
 
     const syncReactHud = (loopRef: ReturnType<typeof createGameLoop>): void => {
@@ -155,11 +161,15 @@ export function App() {
       const isLowNow =
         safeStamina < HERO_LOW_STAMINA_THRESHOLD || heroEntity.isStaminaLocked;
       const isJumpingNow = heroEntity.state === 'GroundJump';
+      const isAirBrakingNow = heroEntity.state === 'AirBrake';
+      const isWallSlidingNow = heroEntity.state === 'WallSlide';
       lastSyncedHalfStamina = Math.round(safeStamina * 2);
       lastSyncedLocked = heroEntity.isStaminaLocked;
       lastSyncedLow = isLowNow;
       lastSyncedGrounded = heroEntity.grounded;
       lastSyncedJumping = isJumpingNow;
+      lastSyncedAirBraking = isAirBrakingNow;
+      lastSyncedWallSliding = isWallSlidingNow;
       lastSyncedMovementState = heroEntity.state;
       setHudStatus({
         fps: Math.round(loopRef.getFps()),
@@ -177,6 +187,8 @@ export function App() {
         isLowStamina: isLowNow,
         grounded: heroEntity.grounded,
         isJumping: isJumpingNow,
+        isAirBraking: isAirBrakingNow,
+        isWallSliding: isWallSlidingNow,
         movementState: heroEntity.state,
       });
     };
@@ -209,7 +221,9 @@ export function App() {
         }
 
         const stepResult = playerController.update(inputManager, dt);
-        heroEntity.updateRenderState(dt);
+        if (!stepResult.hitStopActive) {
+          heroEntity.updateRenderState(dt);
+        }
         const particlePool = pixelCanvas.getParticlePool();
         const didTakeoffJump = stepResult.didJump || stepResult.didBufferedJump;
         if (didTakeoffJump) {
@@ -217,7 +231,18 @@ export function App() {
         } else if (stepResult.landed && !stepResult.didDropThrough) {
           particlePool.emitHeroLandingDust(heroEntity);
         }
+        if (stepResult.didWallBounce) {
+          particlePool.emitHeroWallBounceDust(
+            heroEntity,
+            stepResult.wallBounceDirection,
+            stepResult.wallBounceContactX,
+            stepResult.wallBounceContactY,
+          );
+          camera.triggerShake(2.5, 0.16);
+        }
         particlePool.emitHeroThrusterExhaust(heroEntity, dt);
+        particlePool.emitHeroAirBrakeMist(heroEntity, dt);
+        particlePool.emitHeroWallSlideDust(heroEntity, dt);
         particlePool.emitHeroFootstepDust(heroEntity, dt);
         particlePool.update(dt);
         camera.update(heroEntity.getCameraTarget(), dt);
@@ -227,17 +252,24 @@ export function App() {
         const currentLow = heroEntity.isLowStamina();
         const currentJumping =
           stepResult.isJumping || heroEntity.state === 'GroundJump';
+        const currentAirBraking =
+          stepResult.isAirBraking || heroEntity.state === 'AirBrake';
+        const currentWallSliding =
+          stepResult.isWallSliding || heroEntity.state === 'WallSlide';
         const stateOrLockChanged =
           heroEntity.isStaminaLocked !== lastSyncedLocked ||
           currentLow !== lastSyncedLow ||
           heroEntity.grounded !== lastSyncedGrounded ||
           currentJumping !== lastSyncedJumping ||
+          currentAirBraking !== lastSyncedAirBraking ||
+          currentWallSliding !== lastSyncedWallSliding ||
           heroEntity.state !== lastSyncedMovementState;
-        const jumpEventTriggered =
+        const movementEventTriggered =
           didTakeoffJump ||
           stepResult.didCoyoteJump ||
           stepResult.didDropThrough ||
           stepResult.didEarlyReleaseCut ||
+          stepResult.didWallBounce ||
           stepResult.landed;
         const staminaChanged = currentHalfStamina !== lastSyncedHalfStamina;
         const hitStaminaEdge =
@@ -246,7 +278,7 @@ export function App() {
         if (
           slotChanged ||
           stateOrLockChanged ||
-          jumpEventTriggered ||
+          movementEventTriggered ||
           hitStaminaEdge ||
           (staminaChanged && gameLoop.getTickCount() % 3 === 0)
         ) {
@@ -352,15 +384,23 @@ export function App() {
   const staminaDisplayValue = Math.round(safeStamina);
   const maxStaminaDisplayValue = Math.round(safeMaxStamina);
   const isJumping = hudStatus.isJumping || hudStatus.movementState === 'GroundJump';
+  const isAirBraking = hudStatus.isAirBraking || hudStatus.movementState === 'AirBrake';
+  const isWallSliding = hudStatus.isWallSliding || hudStatus.movementState === 'WallSlide';
   const staminaLabel = hudStatus.isStaminaLocked
-    ? isJumping
-      ? 'LOCKED / JUMP'
-      : 'LOCKED'
-    : isJumping
-      ? 'JUMP'
-      : hudStatus.grounded && safeStamina < safeMaxStamina
-        ? 'RECHARGE'
-        : 'THRUST';
+    ? isWallSliding
+      ? 'LOCKED / WALL'
+      : isJumping
+        ? 'LOCKED / JUMP'
+        : 'LOCKED'
+    : isWallSliding
+      ? 'WALL SLIDE'
+      : isAirBraking
+        ? 'AIR BRAKE'
+        : isJumping
+          ? 'JUMP'
+          : hudStatus.grounded && safeStamina < safeMaxStamina
+            ? 'RECHARGE'
+            : 'THRUST';
 
   return (
     <main style={shellStyle} data-testid="app-shell">
@@ -459,6 +499,8 @@ export function App() {
               data-stamina-locked={hudStatus.isStaminaLocked ? 'true' : 'false'}
               data-grounded={hudStatus.grounded ? 'true' : 'false'}
               data-jumping={isJumping ? 'true' : 'false'}
+              data-air-braking={isAirBraking ? 'true' : 'false'}
+              data-wall-sliding={isWallSliding ? 'true' : 'false'}
               data-movement-state={hudStatus.movementState}
               data-warning-pulse={hudStatus.isLowStamina ? 'amber' : 'none'}
               style={{

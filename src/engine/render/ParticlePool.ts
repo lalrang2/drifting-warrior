@@ -1,6 +1,7 @@
 import type { PlayerMovementState } from '../../data/schemas';
 import { HERO_SPRITE_OFFSET_Y } from '../entities/HeroEntity';
 import type { HeroEntity } from '../entities/HeroEntity';
+import type { WallContactSide } from '../physics/AirBrakeWallLogic';
 import { HERO_PALETTE } from './HeroSpriteRenderer';
 
 export const MAX_PARTICLE_POOL_SIZE = 240;
@@ -10,11 +11,15 @@ export const HERO_NOZZLE_OFFSET_Y = 8;
 export const HERO_FOOTSTEP_DUST_INTERVAL_SEC = 0.18;
 export const HERO_JUMP_TAKEOFF_DUST_COUNT = 7;
 export const HERO_LANDING_DUST_COUNT = 6;
+export const HERO_AIR_BRAKE_MIST_INTERVAL_SEC = 0.045;
+export const HERO_WALL_SLIDE_DUST_INTERVAL_SEC = 0.06;
+export const HERO_WALL_BOUNCE_DUST_COUNT = 10;
 
 export type ParticleKind =
   | 'thrusterFlame'
   | 'boostFlare'
   | 'sputterSmoke'
+  | 'airBrakeMist'
   | 'dust'
   | 'spark'
   | 'ambient';
@@ -69,6 +74,7 @@ export interface ParticlePoolSnapshot {
   thrusterFlameCount: number;
   boostFlareCount: number;
   sputterSmokeCount: number;
+  airBrakeMistCount: number;
   dustCount: number;
 }
 
@@ -164,6 +170,12 @@ export class ParticlePool {
   private nozzleToggle = 0;
   private lastExhaustState: PlayerMovementState | null = null;
   private footstepAccumulatorSec = 0;
+  private airBrakeAccumulatorSec = 0;
+  private airBrakeStepCounter = 0;
+  private lastAirBrakeActive = false;
+  private wallSlideAccumulatorSec = 0;
+  private wallSlideStepCounter = 0;
+  private lastWallSlideActive = false;
 
   constructor(capacity = MAX_PARTICLE_POOL_SIZE) {
     const clamped = Math.max(1, Math.min(MAX_PARTICLE_POOL_SIZE, Math.floor(capacity)));
@@ -189,6 +201,12 @@ export class ParticlePool {
     this.nozzleToggle = 0;
     this.lastExhaustState = null;
     this.footstepAccumulatorSec = 0;
+    this.airBrakeAccumulatorSec = 0;
+    this.airBrakeStepCounter = 0;
+    this.lastAirBrakeActive = false;
+    this.wallSlideAccumulatorSec = 0;
+    this.wallSlideStepCounter = 0;
+    this.lastWallSlideActive = false;
   }
 
   public spawn(options: ParticleSpawnOptions): Particle {
@@ -292,6 +310,169 @@ export class ParticlePool {
   ): number {
     const bounds = hero.getHitboxBounds();
     return this.emitDustBurst(hero.x, bounds.bottom, count);
+  }
+
+  public emitHeroAirBrakeMist(hero: HeroEntity, dt: number): number {
+    if (hero.grounded || hero.state !== 'AirBrake') {
+      this.airBrakeAccumulatorSec = 0;
+      this.lastAirBrakeActive = false;
+      return 0;
+    }
+    const safeDt = clampValue(sanitizeFinite(dt, 0), 0, 0.1);
+    if (safeDt <= 0) {
+      return 0;
+    }
+    if (!this.lastAirBrakeActive) {
+      this.airBrakeAccumulatorSec = Math.max(
+        this.airBrakeAccumulatorSec,
+        HERO_AIR_BRAKE_MIST_INTERVAL_SEC,
+      );
+      this.lastAirBrakeActive = true;
+    }
+    this.airBrakeAccumulatorSec = Math.min(0.18, this.airBrakeAccumulatorSec + safeDt);
+    if (this.airBrakeAccumulatorSec < HERO_AIR_BRAKE_MIST_INTERVAL_SEC) {
+      return 0;
+    }
+
+    const nozzles = computeHeroNozzlePositions(hero);
+    const speed = Math.hypot(hero.vx, hero.vy);
+    const opposeX = clampValue(-hero.vx * 0.12, -20, 20);
+    const opposeY = clampValue(-hero.vy * 0.1, -14, 14);
+    let spawned = 0;
+
+    while (this.airBrakeAccumulatorSec >= HERO_AIR_BRAKE_MIST_INTERVAL_SEC) {
+      this.airBrakeAccumulatorSec -= HERO_AIR_BRAKE_MIST_INTERVAL_SEC;
+      this.airBrakeStepCounter += 1;
+      const side = (this.airBrakeStepCounter & 1) === 0 ? -1 : 1;
+      const origin = side === -1 ? nozzles.left : nozzles.right;
+      const outSpeed = 16 + this.nextUnit() * 18;
+      const isStreak = speed > 45 && this.airBrakeStepCounter % 3 === 0;
+      this.spawn({
+        kind: 'airBrakeMist',
+        shape: isStreak ? 'streak' : 'square',
+        x: origin.x + (this.nextUnit() - 0.5) * 2.5,
+        y: origin.y - 2 + (this.nextUnit() - 0.5) * 3,
+        vx: side * outSpeed + opposeX,
+        vy: opposeY + (this.nextUnit() - 0.5) * 14 - 4,
+        ay: -8,
+        drag: 5.5,
+        maxLifeSec: 0.18 + this.nextUnit() * 0.1,
+        sizeStart: this.airBrakeStepCounter % 2 === 0 ? 2 : 1,
+        sizeEnd: 1,
+        colorStart: HERO_PALETTE.hatBandLight,
+        colorMid: HERO_PALETTE.hatLight,
+        colorEnd: HERO_PALETTE.bodyShadow,
+        alphaStart: 0.85,
+        alphaEnd: 0,
+      });
+      spawned += 1;
+    }
+
+    return spawned;
+  }
+
+  public emitHeroWallSlideDust(hero: HeroEntity, dt: number): number {
+    const render = hero.getRenderState();
+    const wallSide = render.wallContactSide;
+    if (hero.grounded || hero.state !== 'WallSlide' || wallSide === 0) {
+      this.wallSlideAccumulatorSec = 0;
+      this.lastWallSlideActive = false;
+      return 0;
+    }
+    const safeDt = clampValue(sanitizeFinite(dt, 0), 0, 0.1);
+    if (safeDt <= 0) {
+      return 0;
+    }
+    if (!this.lastWallSlideActive) {
+      this.wallSlideAccumulatorSec = Math.max(
+        this.wallSlideAccumulatorSec,
+        HERO_WALL_SLIDE_DUST_INTERVAL_SEC,
+      );
+      this.lastWallSlideActive = true;
+    }
+    this.wallSlideAccumulatorSec = Math.min(0.2, this.wallSlideAccumulatorSec + safeDt);
+    if (this.wallSlideAccumulatorSec < HERO_WALL_SLIDE_DUST_INTERVAL_SEC) {
+      return 0;
+    }
+
+    const bounds = hero.getHitboxBounds();
+    const contactX = wallSide === 1 ? bounds.right : bounds.left;
+    let spawned = 0;
+
+    while (this.wallSlideAccumulatorSec >= HERO_WALL_SLIDE_DUST_INTERVAL_SEC) {
+      this.wallSlideAccumulatorSec -= HERO_WALL_SLIDE_DUST_INTERVAL_SEC;
+      this.wallSlideStepCounter += 1;
+      const pushAway = 10 + this.nextUnit() * 18;
+      this.spawn({
+        kind: 'dust',
+        shape: 'square',
+        x: contactX - wallSide * (0.5 + this.nextUnit() * 1.5),
+        y: hero.y - 2 + this.nextUnit() * 8,
+        vx: -wallSide * pushAway,
+        vy: -14 - this.nextUnit() * 18,
+        ay: 36,
+        drag: 3.6,
+        maxLifeSec: 0.22 + this.nextUnit() * 0.1,
+        sizeStart: this.wallSlideStepCounter % 3 === 0 ? 2 : 1,
+        sizeEnd: 1,
+        colorStart: HERO_PALETTE.hatLight,
+        colorMid: HERO_PALETTE.hatShadow,
+        colorEnd: HERO_PALETTE.nozzleMid,
+        alphaStart: 0.88,
+        alphaEnd: 0,
+      });
+      spawned += 1;
+    }
+
+    return spawned;
+  }
+
+  public emitHeroWallBounceDust(
+    hero: HeroEntity,
+    bounceDirection: WallContactSide,
+    contactX?: number,
+    contactY?: number,
+    count = HERO_WALL_BOUNCE_DUST_COUNT,
+  ): number {
+    const bounds = hero.getHitboxBounds();
+    const awayDir = bounceDirection === 0 ? (hero.facing === 1 ? -1 : 1) : bounceDirection;
+    const originX =
+      typeof contactX === 'number' && Number.isFinite(contactX)
+        ? contactX
+        : awayDir === 1
+          ? bounds.left
+          : bounds.right;
+    const originY =
+      typeof contactY === 'number' && Number.isFinite(contactY)
+        ? contactY
+        : hero.y;
+    const total = Math.max(1, Math.min(20, Math.floor(count)));
+
+    for (let i = 0; i < total; i += 1) {
+      const isSpark = i < 3;
+      const verticalSign = i % 2 === 0 ? -1 : 1;
+      const outSpeed = isSpark ? 36 + this.nextUnit() * 28 : 20 + this.nextUnit() * 34;
+      const spreadVy = verticalSign * (10 + this.nextUnit() * 26) - 6;
+      this.spawn({
+        kind: isSpark ? 'spark' : 'dust',
+        shape: isSpark ? 'streak' : 'square',
+        x: originX + awayDir * (1 + this.nextUnit() * 2),
+        y: originY + (this.nextUnit() - 0.5) * 10,
+        vx: awayDir * outSpeed,
+        vy: spreadVy,
+        ay: isSpark ? 28 : 68,
+        drag: isSpark ? 4.2 : 3.6,
+        maxLifeSec: (isSpark ? 0.16 : 0.24) + this.nextUnit() * 0.12,
+        sizeStart: isSpark || i % 3 === 0 ? 2 : 1,
+        sizeEnd: 1,
+        colorStart: isSpark ? HERO_PALETTE.flameCore : HERO_PALETTE.hatLight,
+        colorMid: isSpark ? HERO_PALETTE.hatBandLight : HERO_PALETTE.hatShadow,
+        colorEnd: isSpark ? HERO_PALETTE.bodyShadow : HERO_PALETTE.nozzleMid,
+        alphaStart: 0.94,
+        alphaEnd: 0,
+      });
+    }
+    return total;
   }
 
   public emitHeroFootstepDust(hero: HeroEntity, dt: number): number {
@@ -589,6 +770,7 @@ export class ParticlePool {
     let thrusterFlameCount = 0;
     let boostFlareCount = 0;
     let sputterSmokeCount = 0;
+    let airBrakeMistCount = 0;
     let dustCount = 0;
 
     for (let i = 0; i < this.activeCount; i += 1) {
@@ -599,6 +781,8 @@ export class ParticlePool {
         boostFlareCount += 1;
       } else if (kind === 'sputterSmoke') {
         sputterSmokeCount += 1;
+      } else if (kind === 'airBrakeMist') {
+        airBrakeMistCount += 1;
       } else if (kind === 'dust') {
         dustCount += 1;
       }
@@ -610,6 +794,7 @@ export class ParticlePool {
       thrusterFlameCount,
       boostFlareCount,
       sputterSmokeCount,
+      airBrakeMistCount,
       dustCount,
     };
   }
