@@ -32,7 +32,8 @@
 - [x] M017: Air-Brake & Wall-Slide / Elastic Wall Bounce — Shift air-brake damping 9.5, wall-slide max downward speed 85, and high-speed wall bounce restitution 0.35.
 - [x] M017.2: M017.2: Add AirBrake mist, WallSlide dust, and WallBounce dust burst emitters in ParticlePool.ts; wire Shift air-brake damping 9.5, wall-slide max downward speed 85, and elastic wall bounce restitution 0.35 with 2-frame hit-stop in PlayerController.ts; and update exports and HUD/particle/shake wiring in src/engine/index.ts and src/App.tsx.
 - [x] M018: Movement Juice & Micro Feedback — Landing squash (1.22,0.78) and jump stretch (0.84,1.18) over 140ms, 50ms hit-stop frames, 2.5px decaying screen-shake, landing dust bursts.
-- [ ] M019: Thin React Core HUD & Pause Overlay — src/ui/hud/CoreHud.tsx displaying stamina bar (<25 amber pulse), HP bar, movement state, and Escape pause menu (with Fullscreen toggle hook).
+- [x] M019: Thin React Core HUD & Pause Overlay — src/ui/hud/CoreHud.tsx displaying stamina bar (<25 amber pulse), HP bar, movement state, and Escape pause menu (with Fullscreen toggle hook).
+- [ ] M019.2: M019.2: Mount CoreHud in src/App.tsx, sync HeroEntity hp/maxHp/repairCharges into HUD state, and connect Escape pause resume and Fullscreen target ref.
 - [ ] M020: Phase 1 Movement Playground Lock — Low Crown test playground with slopes, vertical shafts, platforms, and stamina pads verifying 60 FPS and all Phase 1 Playwright checks.
 
 ## Phase 2 — Hat Possession, Combat & Boss Architecture (M021–M040)
