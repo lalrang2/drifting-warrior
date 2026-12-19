@@ -14,6 +14,7 @@ export type HeroFacing = 1 | -1;
 export type HeroThrusterVisualMode = 'off' | 'thrust' | 'boost' | 'sputter';
 export type HeroWalkStep = 0 | 1 | 2 | 3 | 4 | 5;
 export type HeroJumpPose = 'none' | 'rise' | 'apex';
+export type HeroSquashAnchor = 'center' | 'bottom';
 export type HeroPixelGrid = Array<Array<string | null>>;
 
 export interface HeroSpritePalette {
@@ -91,6 +92,7 @@ export interface HeroSpriteDrawOptions {
   tickCount?: number;
   scaleX?: number;
   scaleY?: number;
+  squashAnchor?: HeroSquashAnchor;
   tiltRad?: number;
   hitFlash?: boolean;
   vy?: number;
@@ -115,6 +117,7 @@ const HAT_TOP = 2;
 const LEFT_NOZZLE_X = 2;
 const RIGHT_NOZZLE_X = 18;
 const NOZZLE_TOP = 16;
+const HERO_FOOT_ANCHOR_Y = 10;
 
 function setPixel(grid: HeroPixelGrid, x: number, y: number, color: string): void {
   if (x >= 0 && x < HERO_SPRITE_WIDTH && y >= 0 && y < HERO_SPRITE_HEIGHT) {
@@ -652,6 +655,8 @@ export class HeroSpriteRenderer {
     const scaleX = options.scaleX ?? 1;
     const scaleY = options.scaleY ?? 1;
     const tiltRad = options.tiltRad ?? 0;
+    const squashAnchor = options.squashAnchor ?? 'center';
+    const pivotY = squashAnchor === 'bottom' && tiltRad === 0 ? HERO_FOOT_ANCHOR_Y : 0;
 
     ctx.imageSmoothingEnabled = false;
     if (scaleX === 1 && scaleY === 1 && tiltRad === 0) {
@@ -659,7 +664,7 @@ export class HeroSpriteRenderer {
       return;
     }
     ctx.save();
-    ctx.translate(snapX, snapY);
+    ctx.translate(snapX, snapY + pivotY);
     if (tiltRad !== 0) {
       ctx.rotate(tiltRad);
     }
@@ -667,7 +672,7 @@ export class HeroSpriteRenderer {
       ctx.scale(scaleX, scaleY);
     }
     ctx.imageSmoothingEnabled = false;
-    ctx.drawImage(frame, -HERO_SPRITE_WIDTH / 2, -HERO_SPRITE_HEIGHT / 2);
+    ctx.drawImage(frame, -HERO_SPRITE_WIDTH / 2, -HERO_SPRITE_HEIGHT / 2 - pivotY);
     ctx.restore();
   }
 }

@@ -7,6 +7,7 @@ import { resolveHeroThrusterMode } from '../render/HeroSpriteRenderer';
 import type {
   HeroFacing,
   HeroSpriteDrawOptions,
+  HeroSquashAnchor,
   HeroThrusterVisualMode,
 } from '../render/HeroSpriteRenderer';
 
@@ -93,6 +94,7 @@ export interface HeroRenderState {
   wallContactSide: -1 | 0 | 1;
   scaleX: number;
   scaleY: number;
+  squashAnchor: HeroSquashAnchor;
   tiltRad: number;
   hitFlash: boolean;
   tickCount: number;
@@ -568,9 +570,14 @@ export class HeroEntity {
     const isBoosting = this.state === 'AirborneBoost' || this.state === 'AirDash';
     if (this.scaleTimerSec > 0) {
       this.scaleTimerSec = Math.max(0, this.scaleTimerSec - safeDt);
-      const progress = 1 - this.scaleTimerSec / HERO_SQUASH_RECOVER_SEC;
-      this.scaleX = this.scaleStartX + (1 - this.scaleStartX) * progress;
-      this.scaleY = this.scaleStartY + (1 - this.scaleStartY) * progress;
+      const progress = clampValue(
+        1 - this.scaleTimerSec / HERO_SQUASH_RECOVER_SEC,
+        0,
+        1,
+      );
+      const eased = 1 - (1 - progress) * (1 - progress);
+      this.scaleX = this.scaleStartX + (1 - this.scaleStartX) * eased;
+      this.scaleY = this.scaleStartY + (1 - this.scaleStartY) * eased;
     } else {
       const targetScaleX = isBoosting ? 0.92 : 1;
       const targetScaleY = isBoosting ? 1.1 : 1;
@@ -612,6 +619,8 @@ export class HeroEntity {
   }
 
   public getRenderState(): HeroRenderState {
+    const squashAnchor: HeroSquashAnchor =
+      this.grounded || this.state === 'GroundJump' ? 'bottom' : 'center';
     return {
       drawCenterX: snapCoord(this.x),
       drawCenterY: snapCoord(this.y + HERO_SPRITE_OFFSET_Y),
@@ -623,6 +632,7 @@ export class HeroEntity {
       wallContactSide: this.wallContactSide,
       scaleX: this.scaleX,
       scaleY: this.scaleY,
+      squashAnchor,
       tiltRad: this.tiltRad,
       hitFlash: this.hitFlashRemainingSec > 0,
       tickCount: this.animTickCount,
@@ -641,6 +651,7 @@ export class HeroEntity {
       tickCount: render.tickCount,
       scaleX: render.scaleX,
       scaleY: render.scaleY,
+      squashAnchor: render.squashAnchor,
       tiltRad: render.tiltRad,
       hitFlash: render.hitFlash,
       vy: Number.isFinite(this.vy) ? this.vy : 0,

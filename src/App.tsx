@@ -14,6 +14,7 @@ import {
   createDefaultLowCrownHero,
   createGameLoop,
   createInputManager,
+  createMovementJuice,
   createPlayerController,
   engineEventBus,
   engineQaBridge,
@@ -137,6 +138,14 @@ export function App() {
     pixelCanvas.setCamera(camera);
     pixelCanvas.setHero(heroEntity);
 
+    const particlePool = pixelCanvas.getParticlePool();
+    const movementJuice = createMovementJuice({
+      hero: heroEntity,
+      camera,
+      particlePool,
+      eventBus: engineEventBus,
+    });
+
     let latestMetrics = pixelCanvas.resizeToViewport(
       window.innerWidth,
       window.innerHeight,
@@ -220,34 +229,29 @@ export function App() {
           }
         }
 
+        if (movementJuice.consumeHitStopStep(dt)) {
+          camera.update(heroEntity.getCameraTarget(), dt);
+          inputManager.endStep(dt);
+          if (slotChanged) {
+            syncReactHud(gameLoop);
+          }
+          return;
+        }
+
         const stepResult = playerController.update(inputManager, dt);
         if (!stepResult.hitStopActive) {
           heroEntity.updateRenderState(dt);
         }
-        const particlePool = pixelCanvas.getParticlePool();
-        const didTakeoffJump = stepResult.didJump || stepResult.didBufferedJump;
-        if (didTakeoffJump) {
-          particlePool.emitHeroJumpTakeoffDust(heroEntity);
-        } else if (stepResult.landed && !stepResult.didDropThrough) {
-          particlePool.emitHeroLandingDust(heroEntity);
-        }
-        if (stepResult.didWallBounce) {
-          particlePool.emitHeroWallBounceDust(
-            heroEntity,
-            stepResult.wallBounceDirection,
-            stepResult.wallBounceContactX,
-            stepResult.wallBounceContactY,
-          );
-          camera.triggerShake(2.5, 0.16);
-        }
-        particlePool.emitHeroThrusterExhaust(heroEntity, dt);
-        particlePool.emitHeroAirBrakeMist(heroEntity, dt);
-        particlePool.emitHeroWallSlideDust(heroEntity, dt);
-        particlePool.emitHeroFootstepDust(heroEntity, dt);
+        const juiceResult = movementJuice.processPlayerStep(
+          stepResult,
+          playerController.getLastCollisionResult(),
+          dt,
+        );
         particlePool.update(dt);
         camera.update(heroEntity.getCameraTarget(), dt);
         inputManager.endStep(dt);
 
+        const didTakeoffJump = stepResult.didJump || stepResult.didBufferedJump;
         const currentHalfStamina = Math.round(heroEntity.stamina * 2);
         const currentLow = heroEntity.isLowStamina();
         const currentJumping =
@@ -270,7 +274,8 @@ export function App() {
           stepResult.didDropThrough ||
           stepResult.didEarlyReleaseCut ||
           stepResult.didWallBounce ||
-          stepResult.landed;
+          stepResult.landed ||
+          juiceResult.shakeAmplitudePx > 0;
         const staminaChanged = currentHalfStamina !== lastSyncedHalfStamina;
         const hitStaminaEdge =
           staminaChanged &&
@@ -356,8 +361,9 @@ export function App() {
       window.removeEventListener('resize', handleResize);
       unregisterQa();
       gameLoop.destroy();
+      movementJuice.destroy();
       inputManager.destroy();
-      pixelCanvas.getParticlePool().clear();
+      particlePool.clear();
       pixelCanvas.setHero(null);
       pixelCanvas.setCamera(null);
       pixelCanvas.detachCanvas();

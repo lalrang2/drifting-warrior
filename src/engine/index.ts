@@ -157,6 +157,36 @@ export type {
   SolidGroundPad,
 } from './entities/HeroEntity';
 export {
+  JUICE_HARD_LANDING_SHAKE_SPEED,
+  JUICE_HEAVY_LANDING_SHAKE_SPEED,
+  JUICE_HIT_STOP_FRAMES,
+  JUICE_HIT_STOP_MAX_SEC,
+  JUICE_HIT_STOP_MS,
+  JUICE_HIT_STOP_SEC,
+  JUICE_JUMP_STRETCH_X,
+  JUICE_JUMP_STRETCH_Y,
+  JUICE_LANDING_DUST_BASE_COUNT,
+  JUICE_LANDING_DUST_MAX_COUNT,
+  JUICE_LANDING_SQUASH_X,
+  JUICE_LANDING_SQUASH_Y,
+  JUICE_SCREEN_SHAKE_AMPLITUDE_PX,
+  JUICE_SCREEN_SHAKE_DURATION_MS,
+  JUICE_SCREEN_SHAKE_DURATION_SEC,
+  JUICE_SQUASH_STRETCH_MS,
+  JUICE_SQUASH_STRETCH_SEC,
+  MovementJuice,
+  computeLandingDustCount,
+  computeLandingShakeAmplitude,
+  createMovementJuice,
+} from './mechanics/MovementJuice';
+export type {
+  ImpactJuiceOptions,
+  LandingShakeSpec,
+  MovementJuiceOptions,
+  MovementJuiceSnapshot,
+  MovementJuiceStepResult,
+} from './mechanics/MovementJuice';
+export {
   AIR_BRAKE_DAMPING,
   AIR_BRAKE_MICRO_DRIFT_EPSILON,
   WALL_BOUNCE_HIT_STOP_FRAMES,
@@ -292,6 +322,7 @@ export type {
   HeroSpriteDrawOptions,
   HeroSpriteFrameSpec,
   HeroSpritePalette,
+  HeroSquashAnchor,
   HeroThrusterVisualMode,
   HeroWalkStep,
 } from './render/HeroSpriteRenderer';
