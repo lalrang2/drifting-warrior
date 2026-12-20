@@ -1,10 +1,11 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { CSSProperties } from 'react';
 import type { ActiveMode, PlayerMovementState, RegionId } from './data/schemas';
 import {
+  HERO_DEFAULT_MAX_HP,
+  HERO_DEFAULT_MAX_REPAIR_CHARGES,
   HERO_DEFAULT_MAX_STAMINA,
   HERO_LOW_STAMINA_THRESHOLD,
-  HERO_STAMINA_UNLOCK_THRESHOLD,
   LOW_CROWN_WORLD_HEIGHT,
   LOW_CROWN_WORLD_WIDTH,
   PixelCanvas,
@@ -19,7 +20,8 @@ import {
   engineEventBus,
   engineQaBridge,
 } from './engine';
-import type { InputManager } from './engine';
+import type { GameLoop, InputManager } from './engine';
+import { CoreHud } from './ui/hud/CoreHud';
 import { UI_PALETTE, UI_Z_LAYERS, VIRTUAL_HEIGHT, VIRTUAL_WIDTH } from './ui/theme';
 
 interface ShellHudStatus {
@@ -32,6 +34,10 @@ interface ShellHudStatus {
   displayWidth: number;
   displayHeight: number;
   integerScale: number;
+  hp: number;
+  maxHp: number;
+  repairCharges: number;
+  maxRepairCharges: number;
   stamina: number;
   maxStamina: number;
   isStaminaLocked: boolean;
@@ -62,21 +68,13 @@ const shellStyle: CSSProperties = {
   boxSizing: 'border-box',
 };
 
-const badgeStyle: CSSProperties = {
-  padding: '4px 8px',
-  backgroundColor: 'rgba(33, 39, 68, 0.88)',
-  border: `1px solid ${UI_PALETTE.panelBorder}`,
-  color: UI_PALETTE.textPrimary,
-  fontSize: '10px',
-  lineHeight: 1.3,
-  letterSpacing: '0.5px',
-  textShadow: `1px 1px 0 ${UI_PALETTE.outlineIndigo}`,
-};
-
 const HOTBAR_SLOT_COUNT = 9;
 
 export function App() {
+  const shellRef = useRef<HTMLElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const gameLoopRef = useRef<GameLoop | null>(null);
+  const inputManagerRef = useRef<InputManager | null>(null);
 
   const [hudStatus, setHudStatus] = useState<ShellHudStatus>(() => {
     const vw = typeof window !== 'undefined' ? window.innerWidth : VIRTUAL_WIDTH;
@@ -92,6 +90,10 @@ export function App() {
       displayWidth: metrics.displayWidth,
       displayHeight: metrics.displayHeight,
       integerScale: metrics.integerScale,
+      hp: HERO_DEFAULT_MAX_HP,
+      maxHp: HERO_DEFAULT_MAX_HP,
+      repairCharges: HERO_DEFAULT_MAX_REPAIR_CHARGES,
+      maxRepairCharges: HERO_DEFAULT_MAX_REPAIR_CHARGES,
       stamina: HERO_DEFAULT_MAX_STAMINA,
       maxStamina: HERO_DEFAULT_MAX_STAMINA,
       isStaminaLocked: false,
@@ -103,6 +105,15 @@ export function App() {
       movementState: 'AirborneDrift',
     };
   });
+
+  const handleResume = useCallback(() => {
+    const loop = gameLoopRef.current;
+    if (!loop) {
+      return;
+    }
+    loop.resume('user');
+    inputManagerRef.current?.clearHeldInputs(true);
+  }, []);
 
   useEffect(() => {
     const canvasEl = canvasRef.current;
@@ -116,6 +127,7 @@ export function App() {
       virtualWidth: VIRTUAL_WIDTH,
       virtualHeight: VIRTUAL_HEIGHT,
     });
+    inputManagerRef.current = inputManager;
     const activeMode: ActiveMode = 'Story';
     const regionId: RegionId = 0;
     let activeHotbarSlot = 0;
@@ -152,6 +164,10 @@ export function App() {
       'auto',
     );
 
+    let lastSyncedHp = heroEntity.hp;
+    let lastSyncedMaxHp = heroEntity.maxHp;
+    let lastSyncedRepairCharges = heroEntity.repairCharges;
+    let lastSyncedMaxRepairCharges = heroEntity.maxRepairCharges;
     let lastSyncedHalfStamina = Math.round(heroEntity.stamina * 2);
     let lastSyncedLocked = heroEntity.isStaminaLocked;
     let lastSyncedLow = heroEntity.isLowStamina();
@@ -161,7 +177,21 @@ export function App() {
     let lastSyncedWallSliding = heroEntity.state === 'WallSlide';
     let lastSyncedMovementState = heroEntity.state;
 
-    const syncReactHud = (loopRef: ReturnType<typeof createGameLoop>): void => {
+    const syncReactHud = (loopRef: GameLoop): void => {
+      const safeMaxHp =
+        Number.isFinite(heroEntity.maxHp) && heroEntity.maxHp > 0
+          ? heroEntity.maxHp
+          : HERO_DEFAULT_MAX_HP;
+      const safeHp = Number.isFinite(heroEntity.hp)
+        ? Math.max(0, Math.min(safeMaxHp, heroEntity.hp))
+        : 0;
+      const safeMaxRepairCharges =
+        Number.isFinite(heroEntity.maxRepairCharges) && heroEntity.maxRepairCharges > 0
+          ? Math.floor(heroEntity.maxRepairCharges)
+          : HERO_DEFAULT_MAX_REPAIR_CHARGES;
+      const safeRepairCharges = Number.isFinite(heroEntity.repairCharges)
+        ? Math.max(0, Math.min(safeMaxRepairCharges, Math.floor(heroEntity.repairCharges)))
+        : 0;
       const safeStamina = Number.isFinite(heroEntity.stamina) ? heroEntity.stamina : 0;
       const safeMaxStamina =
         Number.isFinite(heroEntity.maxStamina) && heroEntity.maxStamina > 0
@@ -172,6 +202,11 @@ export function App() {
       const isJumpingNow = heroEntity.state === 'GroundJump';
       const isAirBrakingNow = heroEntity.state === 'AirBrake';
       const isWallSlidingNow = heroEntity.state === 'WallSlide';
+
+      lastSyncedHp = heroEntity.hp;
+      lastSyncedMaxHp = heroEntity.maxHp;
+      lastSyncedRepairCharges = heroEntity.repairCharges;
+      lastSyncedMaxRepairCharges = heroEntity.maxRepairCharges;
       lastSyncedHalfStamina = Math.round(safeStamina * 2);
       lastSyncedLocked = heroEntity.isStaminaLocked;
       lastSyncedLow = isLowNow;
@@ -180,6 +215,7 @@ export function App() {
       lastSyncedAirBraking = isAirBrakingNow;
       lastSyncedWallSliding = isWallSlidingNow;
       lastSyncedMovementState = heroEntity.state;
+
       setHudStatus({
         fps: Math.round(loopRef.getFps()),
         tickCount: loopRef.getTickCount(),
@@ -190,6 +226,10 @@ export function App() {
         displayWidth: latestMetrics.displayWidth,
         displayHeight: latestMetrics.displayHeight,
         integerScale: latestMetrics.integerScale,
+        hp: safeHp,
+        maxHp: safeMaxHp,
+        repairCharges: safeRepairCharges,
+        maxRepairCharges: safeMaxRepairCharges,
         stamina: safeStamina,
         maxStamina: safeMaxStamina,
         isStaminaLocked: heroEntity.isStaminaLocked,
@@ -204,6 +244,9 @@ export function App() {
 
     const gameLoop = createGameLoop({
       onUpdate: (dt) => {
+        if (gameLoop.isPaused()) {
+          return;
+        }
         if (inputManager.isActionJustPressed('pause')) {
           gameLoop.pause('user');
           inputManager.clearBufferedAction();
@@ -260,6 +303,11 @@ export function App() {
           stepResult.isAirBraking || heroEntity.state === 'AirBrake';
         const currentWallSliding =
           stepResult.isWallSliding || heroEntity.state === 'WallSlide';
+        const hpOrChargesChanged =
+          heroEntity.hp !== lastSyncedHp ||
+          heroEntity.maxHp !== lastSyncedMaxHp ||
+          heroEntity.repairCharges !== lastSyncedRepairCharges ||
+          heroEntity.maxRepairCharges !== lastSyncedMaxRepairCharges;
         const stateOrLockChanged =
           heroEntity.isStaminaLocked !== lastSyncedLocked ||
           currentLow !== lastSyncedLow ||
@@ -282,6 +330,7 @@ export function App() {
           (heroEntity.stamina <= 0 || heroEntity.stamina >= heroEntity.maxStamina);
         if (
           slotChanged ||
+          hpOrChargesChanged ||
           stateOrLockChanged ||
           movementEventTriggered ||
           hitStaminaEdge ||
@@ -305,6 +354,7 @@ export function App() {
         );
       },
     });
+    gameLoopRef.current = gameLoop;
 
     const unregisterQa = engineQaBridge.setSource({
       getFps: () => gameLoop.getFps(),
@@ -347,6 +397,12 @@ export function App() {
     const unsubPause = engineEventBus.on('engine:pauseChanged', () => {
       syncReactHud(gameLoop);
     });
+    const unsubDamaged = engineEventBus.on('player:damaged', () => {
+      syncReactHud(gameLoop);
+    });
+    const unsubHealed = engineEventBus.on('player:healed', () => {
+      syncReactHud(gameLoop);
+    });
     const hudTimer = window.setInterval(() => {
       syncReactHud(gameLoop);
     }, 250);
@@ -358,11 +414,15 @@ export function App() {
     return () => {
       window.clearInterval(hudTimer);
       unsubPause();
+      unsubDamaged();
+      unsubHealed();
       window.removeEventListener('resize', handleResize);
       unregisterQa();
       gameLoop.destroy();
+      gameLoopRef.current = null;
       movementJuice.destroy();
       inputManager.destroy();
+      inputManagerRef.current = null;
       particlePool.clear();
       pixelCanvas.setHero(null);
       pixelCanvas.setCamera(null);
@@ -370,76 +430,8 @@ export function App() {
     };
   }, []);
 
-  const safeStamina = Number.isFinite(hudStatus.stamina) ? Math.max(0, hudStatus.stamina) : 0;
-  const safeMaxStamina =
-    Number.isFinite(hudStatus.maxStamina) && hudStatus.maxStamina > 0
-      ? hudStatus.maxStamina
-      : HERO_DEFAULT_MAX_STAMINA;
-  const staminaPercent = Math.max(
-    0,
-    Math.min(100, Math.round((safeStamina / safeMaxStamina) * 1000) / 10),
-  );
-  const lowThresholdPercent = Math.max(
-    0,
-    Math.min(100, (HERO_LOW_STAMINA_THRESHOLD / safeMaxStamina) * 100),
-  );
-  const unlockThresholdPercent = Math.max(
-    0,
-    Math.min(100, (HERO_STAMINA_UNLOCK_THRESHOLD / safeMaxStamina) * 100),
-  );
-  const staminaDisplayValue = Math.round(safeStamina);
-  const maxStaminaDisplayValue = Math.round(safeMaxStamina);
-  const isJumping = hudStatus.isJumping || hudStatus.movementState === 'GroundJump';
-  const isAirBraking = hudStatus.isAirBraking || hudStatus.movementState === 'AirBrake';
-  const isWallSliding = hudStatus.isWallSliding || hudStatus.movementState === 'WallSlide';
-  const staminaLabel = hudStatus.isStaminaLocked
-    ? isWallSliding
-      ? 'LOCKED / WALL'
-      : isJumping
-        ? 'LOCKED / JUMP'
-        : 'LOCKED'
-    : isWallSliding
-      ? 'WALL SLIDE'
-      : isAirBraking
-        ? 'AIR BRAKE'
-        : isJumping
-          ? 'JUMP'
-          : hudStatus.grounded && safeStamina < safeMaxStamina
-            ? 'RECHARGE'
-            : 'THRUST';
-
   return (
-    <main style={shellStyle} data-testid="app-shell">
-      <style>{`
-        @keyframes dwAmberPulse {
-          0%, 100% {
-            background-color: ${UI_PALETTE.warningAmber};
-            opacity: 1;
-          }
-          50% {
-            background-color: ${UI_PALETTE.dangerCoral};
-            opacity: 0.72;
-          }
-        }
-        @keyframes dwAmberBorderPulse {
-          0%, 100% {
-            border-color: ${UI_PALETTE.warningAmber};
-          }
-          50% {
-            border-color: ${UI_PALETTE.dangerCoral};
-          }
-        }
-        @keyframes dwWarnIconPulse {
-          0%, 100% {
-            transform: scale(1);
-            opacity: 1;
-          }
-          50% {
-            transform: scale(1.12);
-            opacity: 0.65;
-          }
-        }
-      `}</style>
+    <main ref={shellRef} style={shellStyle} data-testid="app-shell">
       <div
         data-testid="canvas-stage"
         style={{
@@ -473,167 +465,27 @@ export function App() {
             zIndex: UI_Z_LAYERS.hud,
           }}
         >
-          <div
-            style={{
-              position: 'absolute',
-              top: '8px',
-              left: '8px',
-              display: 'flex',
-              flexDirection: 'column',
-              gap: '4px',
-              alignItems: 'flex-start',
-            }}
-          >
-            <div style={badgeStyle} data-testid="engine-status-badge">
-              <span>Drifting Warrior</span>
-              {' | '}
-              <span style={{ color: UI_PALETTE.panelHighlight }}>The Low Crown</span>
-              {' | '}
-              <span>{`${VIRTUAL_WIDTH}x${VIRTUAL_HEIGHT} (${hudStatus.integerScale}x)`}</span>
-              {' | '}
-              <span style={{ color: UI_PALETTE.accentGold }}>{`${hudStatus.fps} FPS`}</span>
-              {hudStatus.paused ? (
-                <>
-                  {' | '}
-                  <span style={{ color: UI_PALETTE.warningAmber }}>PAUSED</span>
-                </>
-              ) : null}
-            </div>
-            <div
-              data-testid="stamina-hud"
-              data-low-stamina={hudStatus.isLowStamina ? 'true' : 'false'}
-              data-stamina-locked={hudStatus.isStaminaLocked ? 'true' : 'false'}
-              data-grounded={hudStatus.grounded ? 'true' : 'false'}
-              data-jumping={isJumping ? 'true' : 'false'}
-              data-air-braking={isAirBraking ? 'true' : 'false'}
-              data-wall-sliding={isWallSliding ? 'true' : 'false'}
-              data-movement-state={hudStatus.movementState}
-              data-warning-pulse={hudStatus.isLowStamina ? 'amber' : 'none'}
-              style={{
-                width: '164px',
-                padding: '4px 6px',
-                backgroundColor: 'rgba(33, 39, 68, 0.88)',
-                border: `1px solid ${
-                  hudStatus.isLowStamina ? UI_PALETTE.warningAmber : UI_PALETTE.panelBorder
-                }`,
-                animation: hudStatus.isLowStamina
-                  ? 'dwAmberBorderPulse 0.65s ease-in-out infinite'
-                  : 'none',
-                boxShadow: `1px 1px 0 ${UI_PALETTE.outlineIndigo}`,
-              }}
-            >
-              <div
-                style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'space-between',
-                  fontSize: '9px',
-                  lineHeight: 1.2,
-                  marginBottom: '3px',
-                  textShadow: `1px 1px 0 ${UI_PALETTE.outlineIndigo}`,
-                }}
-              >
-                <span
-                  style={{
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    gap: '4px',
-                    color: hudStatus.isLowStamina
-                      ? UI_PALETTE.warningAmber
-                      : UI_PALETTE.panelHighlight,
-                  }}
-                >
-                  {hudStatus.isLowStamina ? (
-                    <svg
-                      data-testid="stamina-warning-icon"
-                      width="10"
-                      height="9"
-                      viewBox="0 0 10 9"
-                      aria-label="Low stamina warning"
-                      style={{
-                        display: 'block',
-                        animation: 'dwWarnIconPulse 0.65s ease-in-out infinite',
-                      }}
-                    >
-                      <polygon
-                        points="5,0 10,9 0,9"
-                        fill={UI_PALETTE.outlineIndigo}
-                      />
-                      <polygon
-                        points="5,1.5 8.5,8 1.5,8"
-                        fill={UI_PALETTE.warningAmber}
-                      />
-                      <rect x="4.5" y="3.5" width="1" height="2.5" fill={UI_PALETTE.outlineIndigo} />
-                      <rect x="4.5" y="6.7" width="1" height="1" fill={UI_PALETTE.outlineIndigo} />
-                    </svg>
-                  ) : null}
-                  <span>{staminaLabel}</span>
-                </span>
-                <span
-                  style={{
-                    color: hudStatus.isLowStamina
-                      ? UI_PALETTE.accentGold
-                      : UI_PALETTE.textPrimary,
-                  }}
-                >
-                  {`${staminaDisplayValue}/${maxStaminaDisplayValue}`}
-                </span>
-              </div>
-              <div
-                style={{
-                  position: 'relative',
-                  width: '100%',
-                  height: '7px',
-                  backgroundColor: UI_PALETTE.outlineIndigo,
-                  border: `1px solid ${UI_PALETTE.panelBorder}`,
-                  boxSizing: 'border-box',
-                  overflow: 'hidden',
-                }}
-              >
-                <div
-                  data-testid="stamina-bar-fill"
-                  style={{
-                    width: `${staminaPercent}%`,
-                    height: '100%',
-                    backgroundColor: hudStatus.isLowStamina
-                      ? UI_PALETTE.warningAmber
-                      : UI_PALETTE.staminaCyan,
-                    borderTop: `1px solid ${
-                      hudStatus.isLowStamina ? UI_PALETTE.accentGold : UI_PALETTE.panelHighlight
-                    }`,
-                    boxSizing: 'border-box',
-                    animation: hudStatus.isLowStamina
-                      ? 'dwAmberPulse 0.65s ease-in-out infinite'
-                      : 'none',
-                  }}
-                />
-                {hudStatus.isStaminaLocked ? (
-                  <div
-                    style={{
-                      position: 'absolute',
-                      top: 0,
-                      bottom: 0,
-                      left: `${unlockThresholdPercent}%`,
-                      width: '1px',
-                      backgroundColor: UI_PALETTE.panelHighlight,
-                      opacity: 0.9,
-                    }}
-                  />
-                ) : null}
-                <div
-                  style={{
-                    position: 'absolute',
-                    top: 0,
-                    bottom: 0,
-                    left: `${lowThresholdPercent}%`,
-                    width: '1px',
-                    backgroundColor: UI_PALETTE.bgDeepIndigo,
-                    opacity: 0.75,
-                  }}
-                />
-              </div>
-            </div>
-          </div>
+          <CoreHud
+            fps={hudStatus.fps}
+            regionId={hudStatus.regionId}
+            paused={hudStatus.paused}
+            integerScale={hudStatus.integerScale}
+            hp={hudStatus.hp}
+            maxHp={hudStatus.maxHp}
+            repairCharges={hudStatus.repairCharges}
+            maxRepairCharges={hudStatus.maxRepairCharges}
+            stamina={hudStatus.stamina}
+            maxStamina={hudStatus.maxStamina}
+            isStaminaLocked={hudStatus.isStaminaLocked}
+            isLowStamina={hudStatus.isLowStamina}
+            grounded={hudStatus.grounded}
+            isJumping={hudStatus.isJumping}
+            isAirBraking={hudStatus.isAirBraking}
+            isWallSliding={hudStatus.isWallSliding}
+            movementState={hudStatus.movementState}
+            fullscreenTargetRef={shellRef}
+            onResume={handleResume}
+          />
         </div>
       </div>
     </main>
