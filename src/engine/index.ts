@@ -382,3 +382,28 @@ export type {
   CameraDrawState,
   CanvasDisplayMetrics,
 } from './render/PixelCanvas';
+export {
+  LOW_CROWN_DIEGETIC_PLAQUES,
+  LOW_CROWN_PLAYGROUND_ALL_COLLIDERS,
+  LOW_CROWN_PLAYGROUND_ONE_WAY_PLATFORMS,
+  LOW_CROWN_PLAYGROUND_SLOPES,
+  LOW_CROWN_PLAYGROUND_SOLID_PADS,
+  LOW_CROWN_PLAYGROUND_WALLS_AND_TERRACES,
+  LOW_CROWN_STAMINA_PADS,
+  LowCrownPlayground,
+  STAMINA_PAD_ACTIVE_MOTE_INTERVAL_SEC,
+  STAMINA_PAD_AMBIENT_MOTE_INTERVAL_SEC,
+  STAMINA_PAD_BONUS_RECHARGE_PER_SEC,
+  STAMINA_PAD_HEIGHT,
+  STAMINA_PAD_WIDTH,
+  applyLowCrownPlayground,
+  createLowCrownPlayground,
+  isHeroOnStaminaPad,
+  verifyLowCrownPlaygroundIntegrity,
+} from './world/LowCrownPlayground';
+export type {
+  DiegeticPlaque,
+  PlaygroundVerificationSummary,
+  StaminaPad,
+  StaminaPadStepResult,
+} from './world/LowCrownPlayground';

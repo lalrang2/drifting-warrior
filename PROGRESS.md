@@ -34,7 +34,7 @@
 - [x] M018: Movement Juice & Micro Feedback — Landing squash (1.22,0.78) and jump stretch (0.84,1.18) over 140ms, 50ms hit-stop frames, 2.5px decaying screen-shake, landing dust bursts.
 - [x] M019: Thin React Core HUD & Pause Overlay — src/ui/hud/CoreHud.tsx displaying stamina bar (<25 amber pulse), HP bar, movement state, and Escape pause menu (with Fullscreen toggle hook).
 - [x] M019.2: M019.2: Mount CoreHud in src/App.tsx, sync HeroEntity hp/maxHp/repairCharges into HUD state, and connect Escape pause resume and Fullscreen target ref.
-- [ ] M020: Phase 1 Movement Playground Lock — Low Crown test playground with slopes, vertical shafts, platforms, and stamina pads verifying 60 FPS and all Phase 1 Playwright checks.
+- [x] M020: Phase 1 Movement Playground Lock — Low Crown test playground with slopes, vertical shafts, platforms, and stamina pads verifying 60 FPS and all Phase 1 Playwright checks.
 
 ## Phase 2 — Hat Possession, Combat & Boss Architecture (M021–M040)
 - [ ] M021: Hat Boomerang State Machine — src/engine/mechanics/HatPossession.ts (Ready -> InFlight -> TargetEval -> Returning -> Ready; throw 340, max range 150, return 390, 1.4s safety timeout) wired to window.__DW_QA__.hat.

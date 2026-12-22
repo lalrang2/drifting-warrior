@@ -2,6 +2,18 @@ import type { UserSettings } from '../../data/schemas';
 import { TILE_SIZE, VIRTUAL_HEIGHT, VIRTUAL_WIDTH } from '../../ui/theme';
 import type { Camera, CameraSnapshot } from '../core/Camera';
 import type { HeroEntity } from '../entities/HeroEntity';
+import type { SolidGroundPad } from '../entities/HeroEntity';
+import { getSlopeSurfaceY } from '../physics/CollisionSolver';
+import type { CollisionRect } from '../physics/CollisionSolver';
+import {
+  LOW_CROWN_DIEGETIC_PLAQUES,
+  LOW_CROWN_PLAYGROUND_ONE_WAY_PLATFORMS,
+  LOW_CROWN_PLAYGROUND_SLOPES,
+  LOW_CROWN_PLAYGROUND_WALLS_AND_TERRACES,
+  LOW_CROWN_STAMINA_PADS,
+  LowCrownPlayground,
+} from '../world/LowCrownPlayground';
+import type { DiegeticPlaque, StaminaPad } from '../world/LowCrownPlayground';
 import { HERO_PALETTE, HeroSpriteRenderer } from './HeroSpriteRenderer';
 import {
   LOW_CROWN_PARALLAX_PALETTE,
@@ -207,6 +219,210 @@ function drawRegimeCheckpointPillar(
   ctx.fillRect(x + width - 6, y + 32, 2, 2);
 }
 
+function drawSolidMasonryBlock(ctx: CanvasRenderingContext2D, block: SolidGroundPad): void {
+  const x = Math.round(block.x);
+  const y = Math.round(block.y);
+  const w = Math.round(block.width);
+  const h = Math.round(block.height);
+
+  ctx.fillStyle = LOW_CROWN_PALETTE.outlineIndigo;
+  ctx.fillRect(x, y, w, h);
+  ctx.fillStyle = LOW_CROWN_PALETTE.terrainShadow;
+  ctx.fillRect(x + 1, y + 1, Math.max(1, w - 2), Math.max(1, h - 2));
+  ctx.fillStyle = LOW_CROWN_PALETTE.terrainMid;
+  ctx.fillRect(x + 2, y + 2, Math.max(1, w - 5), Math.max(1, h - 4));
+
+  ctx.fillStyle = LOW_CROWN_PALETTE.terrainLight;
+  ctx.fillRect(x + 1, y + 1, Math.max(1, w - 2), 2);
+  ctx.fillRect(x + 1, y + 1, 2, Math.max(1, h - 3));
+
+  ctx.fillStyle = LOW_CROWN_PALETTE.ancientStone;
+  ctx.fillRect(x + 2, y + 1, Math.max(1, w - 4), 1);
+
+  ctx.fillStyle = LOW_CROWN_PALETTE.outlineIndigo;
+  for (let rowY = y + 16; rowY < y + h - 2; rowY += 16) {
+    ctx.fillRect(x + 1, rowY, Math.max(1, w - 2), 1);
+  }
+  for (let colX = x + 16; colX < x + w - 2; colX += 16) {
+    ctx.fillRect(colX, y + 3, 1, Math.max(1, h - 4));
+  }
+
+  if (block.id.includes('shaft') || block.id.endsWith('_wall')) {
+    const plateY = y + Math.min(28, Math.max(8, Math.floor(h * 0.28)));
+    if (h >= 64) {
+      ctx.fillStyle = LOW_CROWN_PALETTE.regimeMetal;
+      ctx.fillRect(x + 2, plateY, Math.max(1, w - 4), 14);
+      ctx.fillStyle = LOW_CROWN_PALETTE.terrainLight;
+      ctx.fillRect(x + 2, plateY, Math.max(1, w - 4), 1);
+      ctx.fillStyle = LOW_CROWN_PALETTE.outlineIndigo;
+      ctx.fillRect(x + 3, plateY + 2, 2, 2);
+      ctx.fillRect(x + w - 5, plateY + 2, 2, 2);
+      ctx.fillRect(x + 3, plateY + 10, 2, 2);
+      ctx.fillRect(x + w - 5, plateY + 10, 2, 2);
+      ctx.fillStyle = LOW_CROWN_PALETTE.ancientAccent;
+      ctx.fillRect(x + 2, y + 7, Math.max(1, w - 4), 2);
+    }
+  } else if (w >= 32) {
+    ctx.fillStyle = LOW_CROWN_PALETTE.ancientAccent;
+    ctx.fillRect(x + 4, y + 7, w - 8, 2);
+  }
+}
+
+function drawSlopedStoneRamp(ctx: CanvasRenderingContext2D, slope: CollisionRect): void {
+  const x0 = Math.round(slope.x);
+  const y0 = Math.round(slope.y);
+  const w = Math.round(slope.width);
+  const h = Math.round(slope.height);
+  const bottomY = y0 + h;
+
+  for (let dx = 0; dx < w; dx += 1) {
+    const surfaceY = Math.round(getSlopeSurfaceY(slope, x0 + dx + 0.5));
+    const colHeight = Math.max(0, bottomY - surfaceY);
+    if (colHeight <= 0) {
+      continue;
+    }
+
+    ctx.fillStyle = LOW_CROWN_PALETTE.terrainShadow;
+    ctx.fillRect(x0 + dx, surfaceY, 1, colHeight);
+
+    if (colHeight > 4) {
+      ctx.fillStyle = LOW_CROWN_PALETTE.terrainMid;
+      ctx.fillRect(x0 + dx, surfaceY + 3, 1, colHeight - 4);
+    }
+    if ((dx & 3) === 0 && colHeight > 8) {
+      ctx.fillStyle = LOW_CROWN_PALETTE.terrainShadow;
+      ctx.fillRect(x0 + dx, surfaceY + 7, 1, colHeight - 8);
+    }
+    if (dx % 16 === 0 && colHeight > 5) {
+      ctx.fillStyle = LOW_CROWN_PALETTE.outlineIndigo;
+      ctx.fillRect(x0 + dx, surfaceY + 4, 1, colHeight - 5);
+    }
+
+    ctx.fillStyle = LOW_CROWN_PALETTE.terrainLight;
+    ctx.fillRect(x0 + dx, surfaceY + 1, 1, Math.min(2, colHeight - 1));
+    if (dx % 3 !== 2) {
+      ctx.fillStyle = LOW_CROWN_PALETTE.ancientStone;
+      ctx.fillRect(x0 + dx, surfaceY + 1, 1, 1);
+    }
+    if (colHeight > 6 && (dx % 6 === 2 || dx % 6 === 3)) {
+      ctx.fillStyle = LOW_CROWN_PALETTE.ancientAccent;
+      ctx.fillRect(x0 + dx, surfaceY + 5, 1, 1);
+    }
+
+    ctx.fillStyle = LOW_CROWN_PALETTE.outlineIndigo;
+    ctx.fillRect(x0 + dx, surfaceY, 1, 1);
+    ctx.fillRect(x0 + dx, bottomY - 1, 1, 1);
+  }
+}
+
+function drawOneWayBridgePlatform(
+  ctx: CanvasRenderingContext2D,
+  plat: SolidGroundPad,
+): void {
+  const x = Math.round(plat.x);
+  const y = Math.round(plat.y);
+  const w = Math.round(plat.width);
+  const h = Math.max(6, Math.round(plat.height));
+
+  ctx.fillStyle = LOW_CROWN_PALETTE.outlineIndigo;
+  ctx.fillRect(x, y, w, h);
+  ctx.fillStyle = LOW_CROWN_PALETTE.terrainShadow;
+  ctx.fillRect(x + 1, y + 1, w - 2, h - 2);
+  ctx.fillStyle = LOW_CROWN_PALETTE.terrainMid;
+  ctx.fillRect(x + 1, y + 2, w - 2, Math.max(2, h - 4));
+  ctx.fillStyle = LOW_CROWN_PALETTE.ancientStone;
+  ctx.fillRect(x + 1, y + 1, w - 2, 2);
+  ctx.fillStyle = LOW_CROWN_PALETTE.terrainLight;
+  ctx.fillRect(x + 2, y + 1, Math.max(1, w - 4), 1);
+
+  ctx.fillStyle = LOW_CROWN_PALETTE.outlineIndigo;
+  for (let px = x + 8; px < x + w - 4; px += 8) {
+    ctx.fillRect(px, y + 1, 1, 3);
+  }
+
+  ctx.fillStyle = LOW_CROWN_PALETTE.ancientAccent;
+  ctx.fillRect(x + 2, y + 3, 3, 2);
+  ctx.fillRect(x + w - 5, y + 3, 3, 2);
+}
+
+function drawDiegeticPlaque(ctx: CanvasRenderingContext2D, plaque: DiegeticPlaque): void {
+  const cx = Math.round(plaque.x);
+  const floorY = Math.round(plaque.y);
+
+  ctx.fillStyle = LOW_CROWN_PALETTE.outlineIndigo;
+  ctx.fillRect(cx - 2, floorY - 8, 4, 8);
+  ctx.fillStyle = LOW_CROWN_PALETTE.terrainShadow;
+  ctx.fillRect(cx - 1, floorY - 8, 2, 8);
+
+  ctx.fillStyle = LOW_CROWN_PALETTE.outlineIndigo;
+  ctx.fillRect(cx - 9, floorY - 21, 18, 14);
+  ctx.fillStyle = LOW_CROWN_PALETTE.terrainMid;
+  ctx.fillRect(cx - 8, floorY - 20, 16, 12);
+  ctx.fillStyle = LOW_CROWN_PALETTE.ancientStone;
+  ctx.fillRect(cx - 8, floorY - 20, 16, 2);
+  ctx.fillStyle = LOW_CROWN_PALETTE.terrainShadow;
+  ctx.fillRect(cx - 7, floorY - 17, 14, 8);
+
+  ctx.fillStyle = LOW_CROWN_PALETTE.ambientGlow;
+  if (plaque.icon === 'flight') {
+    ctx.fillRect(cx - 4, floorY - 16, 1, 5);
+    ctx.fillRect(cx + 3, floorY - 16, 1, 5);
+    ctx.fillRect(cx - 3, floorY - 12, 2, 2);
+    ctx.fillRect(cx + 1, floorY - 12, 2, 2);
+    ctx.fillRect(cx - 1, floorY - 14, 2, 3);
+  } else if (plaque.icon === 'ramp') {
+    ctx.fillRect(cx - 4, floorY - 16, 4, 1);
+    ctx.fillRect(cx - 4, floorY - 15, 1, 3);
+    ctx.fillRect(cx - 3, floorY - 15, 2, 1);
+    ctx.fillRect(cx - 1, floorY - 13, 2, 1);
+    ctx.fillRect(cx + 1, floorY - 11, 3, 1);
+  } else {
+    ctx.fillRect(cx - 1, floorY - 16, 2, 6);
+    ctx.fillRect(cx - 2, floorY - 15, 4, 1);
+    ctx.fillRect(cx - 3, floorY - 14, 6, 1);
+    ctx.fillStyle = LOW_CROWN_PALETTE.ancientAccent;
+    ctx.fillRect(cx - 5, floorY - 16, 1, 6);
+    ctx.fillRect(cx + 4, floorY - 16, 1, 6);
+  }
+}
+
+function drawStaminaPad(
+  ctx: CanvasRenderingContext2D,
+  pad: StaminaPad,
+  elapsedSec: number,
+  isActive: boolean,
+): void {
+  const x = Math.round(pad.x);
+  const y = Math.round(pad.y);
+  const w = Math.round(pad.width);
+  const cx = x + Math.floor(w * 0.5);
+  const pulse = 0.5 + 0.5 * Math.sin(elapsedSec * (isActive ? 9 : 4.2));
+
+  ctx.save();
+  ctx.globalAlpha = isActive ? 0.34 + pulse * 0.16 : 0.16 + pulse * 0.08;
+  ctx.fillStyle = isActive ? HERO_PALETTE.flameGold : LOW_CROWN_PALETTE.ancientAccent;
+  ctx.fillRect(x + 4, y - pad.height, w - 8, pad.height - 4);
+  ctx.fillStyle = HERO_PALETTE.hatBandLight;
+  ctx.fillRect(x + 8, y - pad.height - 2, w - 16, pad.height - 2);
+  ctx.restore();
+
+  ctx.fillStyle = LOW_CROWN_PALETTE.outlineIndigo;
+  ctx.fillRect(x, y - 5, w, 6);
+  ctx.fillStyle = LOW_CROWN_PALETTE.terrainShadow;
+  ctx.fillRect(x + 1, y - 4, w - 2, 4);
+  ctx.fillStyle = LOW_CROWN_PALETTE.ancientStone;
+  ctx.fillRect(x + 2, y - 4, w - 4, 2);
+  ctx.fillStyle = isActive ? HERO_PALETTE.flameGold : LOW_CROWN_PALETTE.ancientAccent;
+  ctx.fillRect(x + 4, y - 2, w - 8, 2);
+
+  ctx.fillStyle = LOW_CROWN_PALETTE.outlineIndigo;
+  ctx.fillRect(cx - 4, y - 10, 8, 6);
+  ctx.fillStyle = isActive ? HERO_PALETTE.flameGold : HERO_PALETTE.hatBandMid;
+  ctx.fillRect(cx - 3, y - 9, 6, 4);
+  ctx.fillStyle = pulse > 0.45 ? HERO_PALETTE.flameCore : HERO_PALETTE.hatBandLight;
+  ctx.fillRect(cx - 2, y - 8, 4, 2);
+}
+
 function drawNozzleFlareGlow(
   ctx: CanvasRenderingContext2D,
   hero: HeroEntity,
@@ -249,9 +465,7 @@ function createLowCrownWorldCanvas(): HTMLCanvasElement | null {
   }
   ctx.imageSmoothingEnabled = false;
 
-  drawRegimeCheckpointPillar(ctx, 114, 226, 28, FLOOR_TOP_Y - 226);
-  drawRegimeCheckpointPillar(ctx, 286, 218, 28, FLOOR_TOP_Y - 218);
-  drawRegimeCheckpointPillar(ctx, 818, 222, 28, FLOOR_TOP_Y - 222);
+  drawRegimeCheckpointPillar(ctx, 294, 218, 28, FLOOR_TOP_Y - 218);
 
   ctx.fillStyle = LOW_CROWN_PALETTE.outlineIndigo;
   ctx.fillRect(646, 228, 34, FLOOR_TOP_Y - 228);
@@ -264,10 +478,20 @@ function createLowCrownWorldCanvas(): HTMLCanvasElement | null {
   ctx.fillStyle = LOW_CROWN_PALETTE.ancientAccent;
   ctx.fillRect(653, 242, 16, 2);
 
-  drawLanternPost(ctx, 192, FLOOR_TOP_Y);
-  drawLanternPost(ctx, 384, FLOOR_TOP_Y);
-  drawLanternPost(ctx, 576, FLOOR_TOP_Y);
-  drawLanternPost(ctx, 768, FLOOR_TOP_Y);
+  drawLanternPost(ctx, 148, 272);
+  drawLanternPost(ctx, 344, FLOOR_TOP_Y);
+  drawLanternPost(ctx, 626, FLOOR_TOP_Y);
+  drawLanternPost(ctx, 928, 272);
+
+  for (let i = 0; i < LOW_CROWN_PLAYGROUND_WALLS_AND_TERRACES.length; i += 1) {
+    drawSolidMasonryBlock(ctx, LOW_CROWN_PLAYGROUND_WALLS_AND_TERRACES[i]);
+  }
+  for (let i = 0; i < LOW_CROWN_PLAYGROUND_SLOPES.length; i += 1) {
+    drawSlopedStoneRamp(ctx, LOW_CROWN_PLAYGROUND_SLOPES[i]);
+  }
+  for (let i = 0; i < LOW_CROWN_PLAYGROUND_ONE_WAY_PLATFORMS.length; i += 1) {
+    drawOneWayBridgePlatform(ctx, LOW_CROWN_PLAYGROUND_ONE_WAY_PLATFORMS[i]);
+  }
 
   const cols = LOW_CROWN_WORLD_WIDTH / TILE_SIZE;
   for (let rowY = FLOOR_TOP_Y; rowY < LOW_CROWN_WORLD_HEIGHT; rowY += TILE_SIZE) {
@@ -278,6 +502,10 @@ function createLowCrownWorldCanvas(): HTMLCanvasElement | null {
   }
 
   drawSanctuaryPadEmblem(ctx, LOW_CROWN_WORLD_WIDTH * 0.5, FLOOR_TOP_Y);
+
+  for (let i = 0; i < LOW_CROWN_DIEGETIC_PLAQUES.length; i += 1) {
+    drawDiegeticPlaque(ctx, LOW_CROWN_DIEGETIC_PLAQUES[i]);
+  }
 
   return offscreen;
 }
@@ -291,6 +519,7 @@ export class PixelCanvas {
   private readonly particlePool: ParticlePool;
   private activeCamera: Camera | null = null;
   private activeHero: HeroEntity | null = null;
+  private activePlayground: LowCrownPlayground | null = null;
   private lastDrawState: CameraDrawState = {
     x: DEFAULT_CENTER_DRAW_X,
     y: 0,
@@ -375,6 +604,14 @@ export class PixelCanvas {
 
   public getHero(): HeroEntity | null {
     return this.activeHero;
+  }
+
+  public setPlayground(playground: LowCrownPlayground | null): void {
+    this.activePlayground = playground;
+  }
+
+  public getPlayground(): LowCrownPlayground | null {
+    return this.activePlayground;
   }
 
   public getLastDrawState(): CameraDrawState {
@@ -529,6 +766,10 @@ export class PixelCanvas {
     ctx.imageSmoothingEnabled = false;
     const resolvedDrawState = this.resolveCameraDrawState(camera);
     const resolvedHero = hero === undefined ? this.activeHero : hero;
+    const staminaPads = this.activePlayground
+      ? this.activePlayground.getStaminaPads()
+      : LOW_CROWN_STAMINA_PADS;
+    const activePadId = this.activePlayground?.getActivePadId() ?? null;
 
     this.parallaxRenderer.renderBackdropLayers(ctx, resolvedDrawState, elapsedSec);
 
@@ -547,10 +788,10 @@ export class PixelCanvas {
       worldCtx.save();
       worldCtx.globalAlpha = glowAlpha;
       worldCtx.fillStyle = LOW_CROWN_PALETTE.ambientGlow;
-      worldCtx.fillRect(184, FLOOR_TOP_Y - 41, 17, 17);
-      worldCtx.fillRect(376, FLOOR_TOP_Y - 41, 17, 17);
-      worldCtx.fillRect(568, FLOOR_TOP_Y - 41, 17, 17);
-      worldCtx.fillRect(760, FLOOR_TOP_Y - 41, 17, 17);
+      worldCtx.fillRect(140, 272 - 41, 17, 17);
+      worldCtx.fillRect(336, FLOOR_TOP_Y - 41, 17, 17);
+      worldCtx.fillRect(618, FLOOR_TOP_Y - 41, 17, 17);
+      worldCtx.fillRect(920, 272 - 41, 17, 17);
       worldCtx.restore();
 
       const runePulse = 0.45 + 0.35 * Math.sin(elapsedSec * 1.8);
@@ -560,11 +801,16 @@ export class PixelCanvas {
       worldCtx.fillRect(432, FLOOR_TOP_Y + 7, 96, 2);
       worldCtx.restore();
 
+      for (let i = 0; i < staminaPads.length; i += 1) {
+        const pad = staminaPads[i];
+        drawStaminaPad(worldCtx, pad, elapsedSec, activePadId === pad.id);
+      }
+
       if ((tickCount % 90) < 20) {
         worldCtx.fillStyle = LOW_CROWN_PALETTE.regimeHazard;
-        worldCtx.fillRect(126, 253, 4, 2);
-        worldCtx.fillRect(298, 245, 4, 2);
-        worldCtx.fillRect(830, 249, 4, 2);
+        worldCtx.fillRect(306, 245, 4, 2);
+        worldCtx.fillRect(694, 140, 4, 2);
+        worldCtx.fillRect(806, 164, 4, 2);
       }
 
       if (resolvedHero) {

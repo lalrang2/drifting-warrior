@@ -15,6 +15,7 @@ import {
   createDefaultLowCrownHero,
   createGameLoop,
   createInputManager,
+  createLowCrownPlayground,
   createMovementJuice,
   createPlayerController,
   engineEventBus,
@@ -141,6 +142,9 @@ export function App() {
       hero: heroEntity,
       worldBounds,
     });
+    const playground = createLowCrownPlayground(engineEventBus);
+    playground.applyTo(heroEntity, playerController);
+
     const camera = createCamera({
       viewportWidth: VIRTUAL_WIDTH,
       viewportHeight: VIRTUAL_HEIGHT,
@@ -149,6 +153,7 @@ export function App() {
     camera.snapTo(heroEntity.getCameraTarget());
     pixelCanvas.setCamera(camera);
     pixelCanvas.setHero(heroEntity);
+    pixelCanvas.setPlayground(playground);
 
     const particlePool = pixelCanvas.getParticlePool();
     const movementJuice = createMovementJuice({
@@ -290,6 +295,9 @@ export function App() {
           playerController.getLastCollisionResult(),
           dt,
         );
+        const padResult = stepResult.hitStopActive
+          ? { activePadId: playground.getActivePadId(), recharging: false, staminaAdded: 0, unlockedStamina: false }
+          : playground.step(heroEntity, dt, particlePool);
         particlePool.update(dt);
         camera.update(heroEntity.getCameraTarget(), dt);
         inputManager.endStep(dt);
@@ -323,6 +331,7 @@ export function App() {
           stepResult.didEarlyReleaseCut ||
           stepResult.didWallBounce ||
           stepResult.landed ||
+          padResult.unlockedStamina ||
           juiceResult.shakeAmplitudePx > 0;
         const staminaChanged = currentHalfStamina !== lastSyncedHalfStamina;
         const hitStaminaEdge =
@@ -424,6 +433,7 @@ export function App() {
       inputManager.destroy();
       inputManagerRef.current = null;
       particlePool.clear();
+      pixelCanvas.setPlayground(null);
       pixelCanvas.setHero(null);
       pixelCanvas.setCamera(null);
       pixelCanvas.detachCanvas();
