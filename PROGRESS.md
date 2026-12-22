@@ -37,7 +37,7 @@
 - [x] M020: Phase 1 Movement Playground Lock — Low Crown test playground with slopes, vertical shafts, platforms, and stamina pads verifying 60 FPS and all Phase 1 Playwright checks.
 
 ## Phase 2 — Hat Possession, Combat & Boss Architecture (M021–M040)
-- [ ] M021: Hat Boomerang State Machine — src/engine/mechanics/HatPossession.ts (Ready -> InFlight -> TargetEval -> Returning -> Ready; throw 340, max range 150, return 390, 1.4s safety timeout) wired to window.__DW_QA__.hat.
+- [x] M021: Hat Boomerang State Machine — src/engine/mechanics/HatPossession.ts (Ready -> InFlight -> TargetEval -> Returning -> Ready; throw 340, max range 150, return 390, 1.4s safety timeout) wired to window.__DW_QA__.hat.
 - [ ] M022: Hat Aim Reticle, Spin & Wall Deflection — Mouse aim reticle, spinning hat visual trail, and clean wall deflection back toward hero.
 - [ ] M023: Remote Puzzle Interaction — Hat activates distant levers, switches, and ancient bells with golden chime ripple and range indicator without bypassing isAncientProtected locks.
 - [ ] M024: Enemy Possession Framework Core — Transfer control into eligible round enemies for 10.0s with circular ring gauge, early E/Right-Click release (400ms i-frames + full stamina), and safe camera hand-off.

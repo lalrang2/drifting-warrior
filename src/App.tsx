@@ -14,12 +14,14 @@ import {
   createCamera,
   createDefaultLowCrownHero,
   createGameLoop,
+  createHatPossession,
   createInputManager,
   createLowCrownPlayground,
   createMovementJuice,
   createPlayerController,
   engineEventBus,
   engineQaBridge,
+  snapPixelCoord,
 } from './engine';
 import type { GameLoop, InputManager } from './engine';
 import { CoreHud } from './ui/hud/CoreHud';
@@ -123,6 +125,8 @@ export function App() {
     }
 
     const pixelCanvas = new PixelCanvas(canvasEl);
+    const canvasCtx =
+      canvasEl.getContext('2d', { alpha: false }) ?? canvasEl.getContext('2d');
     const inputManager: InputManager = createInputManager({
       canvas: canvasEl,
       virtualWidth: VIRTUAL_WIDTH,
@@ -141,6 +145,11 @@ export function App() {
     const playerController = createPlayerController({
       hero: heroEntity,
       worldBounds,
+    });
+    const hatPossession = createHatPossession({
+      hero: heroEntity,
+      worldBounds,
+      eventBus: engineEventBus,
     });
     const playground = createLowCrownPlayground(engineEventBus);
     playground.applyTo(heroEntity, playerController);
@@ -247,6 +256,31 @@ export function App() {
       });
     };
 
+    const renderDetachedHatOverlay = (): void => {
+      if (!canvasCtx || hatPossession.getState() === 'Ready') {
+        return;
+      }
+      const drawState = pixelCanvas.getLastDrawState();
+      const hatSnap = hatPossession.getSnapshot();
+      canvasCtx.save();
+      canvasCtx.imageSmoothingEnabled = false;
+      if (drawState.zoom !== 1) {
+        canvasCtx.scale(drawState.zoom, drawState.zoom);
+      }
+      canvasCtx.translate(-drawState.drawX, -drawState.drawY);
+      pixelCanvas.getHeroSpriteRenderer().drawDetachedHat(
+        canvasCtx,
+        snapPixelCoord(hatSnap.x),
+        snapPixelCoord(hatSnap.y),
+        {
+          facing: heroEntity.facing,
+          spinAngleRad: hatSnap.spinAngleRad,
+          showGlint: hatSnap.state === 'InFlight' || hatSnap.state === 'Returning',
+        },
+      );
+      canvasCtx.restore();
+    };
+
     const gameLoop = createGameLoop({
       onUpdate: (dt) => {
         if (gameLoop.isPaused()) {
@@ -288,6 +322,7 @@ export function App() {
 
         const stepResult = playerController.update(inputManager, dt);
         if (!stepResult.hitStopActive) {
+          hatPossession.update(inputManager, camera, dt);
           heroEntity.updateRenderState(dt);
         }
         const juiceResult = movementJuice.processPlayerStep(
@@ -361,6 +396,7 @@ export function App() {
           camera,
           heroEntity,
         );
+        renderDetachedHatOverlay();
       },
     });
     gameLoopRef.current = gameLoop;
@@ -376,6 +412,7 @@ export function App() {
       getImageSmoothingEnabled: () => pixelCanvas.isImageSmoothingEnabled(),
       getCamera: () => camera.getSnapshot(),
       getPlayer: () => playerController.getSnapshot(),
+      getHat: () => hatPossession.getQaSnapshot(),
       getWorldBounds: () => ({
         width: worldBounds.maxX - worldBounds.minX,
         height: worldBounds.maxY - worldBounds.minY,
@@ -417,6 +454,7 @@ export function App() {
     }, 250);
 
     pixelCanvas.renderBaselineScene(0, 0, camera, heroEntity);
+    renderDetachedHatOverlay();
     syncReactHud(gameLoop);
     gameLoop.start();
 
@@ -429,6 +467,7 @@ export function App() {
       unregisterQa();
       gameLoop.destroy();
       gameLoopRef.current = null;
+      hatPossession.resetToReady();
       movementJuice.destroy();
       inputManager.destroy();
       inputManagerRef.current = null;

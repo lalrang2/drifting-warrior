@@ -100,6 +100,13 @@ export interface HeroSpriteDrawOptions {
   wallContactSide?: -1 | 0 | 1;
 }
 
+export interface DetachedHatDrawOptions {
+  facing?: HeroFacing;
+  spinAngleRad?: number;
+  hitFlash?: boolean;
+  showGlint?: boolean;
+}
+
 const HAT_PATTERN: readonly string[] = [
   '......OOOOOO......',
   '.....O112233O.....',
@@ -469,6 +476,7 @@ export function buildHeroPixelGrid(
 export class HeroSpriteRenderer {
   private readonly palette: HeroSpritePalette;
   private readonly frameCache = new Map<string, HTMLCanvasElement>();
+  private readonly hatFrameCache = new Map<string, HTMLCanvasElement>();
 
   constructor(palette: HeroSpritePalette = HERO_PALETTE) {
     this.palette = { ...palette };
@@ -494,6 +502,7 @@ export class HeroSpriteRenderer {
     const jumpPoses: readonly HeroJumpPose[] = ['rise', 'apex'];
     const wallSides: readonly (-1 | 1)[] = [-1, 1];
     for (const facing of facings) {
+      this.getHatFrameCanvas(facing, false);
       for (const thrusterMode of modes) {
         for (const bobOffsetY of bobs) {
           for (const flamePulse of pulses) {
@@ -508,6 +517,19 @@ export class HeroSpriteRenderer {
               jumpPose: 'none',
               wallContactSide: 0,
             });
+            if (bobOffsetY === 0) {
+              this.getFrameCanvas({
+                facing,
+                hasHat: false,
+                bobOffsetY: 0,
+                thrusterMode,
+                flamePulse,
+                hitFlash: false,
+                walkStep: 0,
+                jumpPose: 'none',
+                wallContactSide: 0,
+              });
+            }
           }
         }
       }
@@ -553,6 +575,42 @@ export class HeroSpriteRenderer {
       }
     }
     return this.frameCache.size;
+  }
+
+  public getHatFrameCanvas(
+    facing: HeroFacing = 1,
+    hitFlash = false,
+  ): HTMLCanvasElement | null {
+    if (typeof document === 'undefined') {
+      return null;
+    }
+    const key = `${facing}:${hitFlash ? 1 : 0}`;
+    const cached = this.hatFrameCache.get(key);
+    if (cached) {
+      return cached;
+    }
+    const canvas = document.createElement('canvas');
+    canvas.width = HERO_HAT_WIDTH;
+    canvas.height = HERO_HAT_HEIGHT;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) {
+      return null;
+    }
+    ctx.imageSmoothingEnabled = false;
+    for (let hy = 0; hy < HERO_HAT_HEIGHT; hy += 1) {
+      const row = HAT_PATTERN[hy];
+      for (let hx = 0; hx < HERO_HAT_WIDTH; hx += 1) {
+        const color = resolveHatTokenColor(row.charAt(hx), this.palette);
+        if (color) {
+          const drawX = facing === -1 ? HERO_HAT_WIDTH - 1 - hx : hx;
+          ctx.fillStyle =
+            hitFlash && color !== this.palette.outline ? this.palette.hatLight : color;
+          ctx.fillRect(drawX, hy, 1, 1);
+        }
+      }
+    }
+    this.hatFrameCache.set(key, canvas);
+    return canvas;
   }
 
   public getFrameCanvas(spec: HeroSpriteFrameSpec): HTMLCanvasElement | null {
@@ -673,6 +731,49 @@ export class HeroSpriteRenderer {
     }
     ctx.imageSmoothingEnabled = false;
     ctx.drawImage(frame, -HERO_SPRITE_WIDTH / 2, -HERO_SPRITE_HEIGHT / 2 - pivotY);
+    ctx.restore();
+  }
+
+  public drawDetachedHat(
+    ctx: CanvasRenderingContext2D,
+    centerX: number,
+    centerY: number,
+    options: DetachedHatDrawOptions = {},
+  ): void {
+    const facing = options.facing ?? 1;
+    const hatCanvas = this.getHatFrameCanvas(facing, Boolean(options.hitFlash));
+    if (!hatCanvas) {
+      return;
+    }
+    const snapX = Math.round(Number.isFinite(centerX) ? centerX : 0);
+    const snapY = Math.round(Number.isFinite(centerY) ? centerY : 0);
+    const rawCos =
+      typeof options.spinAngleRad === 'number' && Number.isFinite(options.spinAngleRad)
+        ? Math.cos(options.spinAngleRad)
+        : 1;
+    const flipSign = rawCos < 0 ? -1 : 1;
+    const spinScaleX = Math.max(0.42, Math.abs(rawCos));
+
+    ctx.imageSmoothingEnabled = false;
+    if (options.showGlint) {
+      const phase = Math.abs(rawCos) > 0.6;
+      ctx.fillStyle = phase ? this.palette.hatBandLight : this.palette.flameGold;
+      ctx.fillRect(snapX - flipSign * 9, snapY + 1, 2, 1);
+      ctx.fillStyle = phase ? this.palette.flameGold : this.palette.hatBandLight;
+      ctx.fillRect(snapX + flipSign * 7, snapY - 2, 1, 1);
+    }
+
+    ctx.save();
+    ctx.translate(snapX, snapY);
+    if (flipSign !== 1 || spinScaleX !== 1) {
+      ctx.scale(flipSign * spinScaleX, 1);
+    }
+    ctx.imageSmoothingEnabled = false;
+    ctx.drawImage(
+      hatCanvas,
+      -Math.floor(HERO_HAT_WIDTH / 2),
+      -Math.floor(HERO_HAT_HEIGHT / 2),
+    );
     ctx.restore();
   }
 }

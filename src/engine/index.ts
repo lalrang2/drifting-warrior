@@ -157,6 +157,31 @@ export type {
   SolidGroundPad,
 } from './entities/HeroEntity';
 export {
+  HAT_CATCH_RADIUS,
+  HAT_HITBOX_RADIUS,
+  HAT_MAX_RANGE,
+  HAT_MOUNT_OFFSET_Y,
+  HAT_POSSESSION_DURATION_SEC,
+  HAT_REMOTE_INTERACT_DURATION_SEC,
+  HAT_RETURN_SPEED,
+  HAT_SAFETY_TIMEOUT_SEC,
+  HAT_SPIN_RAD_PER_SEC,
+  HAT_TARGET_EVAL_DURATION_SEC,
+  HAT_THROW_SPEED,
+  HatPossession,
+  createHatPossession,
+  readHatInputFromManager,
+} from './mechanics/HatPossession';
+export type {
+  HatPossessionOptions,
+  HatSnapshot,
+  HatStepInput,
+  HatStepResult,
+  HatTargetEvalContext,
+  HatTargetEvaluation,
+  HatTargetEvaluator,
+} from './mechanics/HatPossession';
+export {
   JUICE_HARD_LANDING_SHAKE_SPEED,
   JUICE_HEAVY_LANDING_SHAKE_SPEED,
   JUICE_HIT_STOP_FRAMES,
@@ -316,6 +341,7 @@ export {
   resolveHeroThrusterMode,
 } from './render/HeroSpriteRenderer';
 export type {
+  DetachedHatDrawOptions,
   HeroFacing,
   HeroJumpPose,
   HeroPixelGrid,
