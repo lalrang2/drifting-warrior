@@ -38,7 +38,7 @@
 
 ## Phase 2 — Hat Possession, Combat & Boss Architecture (M021–M040)
 - [x] M021: Hat Boomerang State Machine — src/engine/mechanics/HatPossession.ts (Ready -> InFlight -> TargetEval -> Returning -> Ready; throw 340, max range 150, return 390, 1.4s safety timeout) wired to window.__DW_QA__.hat.
-- [ ] M022: Hat Aim Reticle, Spin & Wall Deflection — Mouse aim reticle, spinning hat visual trail, and clean wall deflection back toward hero.
+- [x] M022: Hat Aim Reticle, Spin & Wall Deflection — Mouse aim reticle, spinning hat visual trail, and clean wall deflection back toward hero.
 - [ ] M023: Remote Puzzle Interaction — Hat activates distant levers, switches, and ancient bells with golden chime ripple and range indicator without bypassing isAncientProtected locks.
 - [ ] M024: Enemy Possession Framework Core — Transfer control into eligible round enemies for 10.0s with circular ring gauge, early E/Right-Click release (400ms i-frames + full stamina), and safe camera hand-off.
 - [ ] M025: Possessable Archetypes 1 & 2 (Crusher Orb & Scout Drone) — Crusher Orb (60 HP, 130 roll, Seismic Slam 35 dmg smashing cracked stone) and Scout Drone (35 HP, 200 flight, 2.5s Phase Cloak through laser gates).

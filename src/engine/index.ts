@@ -182,6 +182,26 @@ export type {
   HatTargetEvaluator,
 } from './mechanics/HatPossession';
 export {
+  HAT_RETURN_CURVE_LOCK_DIST,
+  HAT_RETURN_CURVE_MAX_SEC,
+  HAT_RETURN_CURVE_RATE_ACCEL,
+  HAT_RETURN_CURVE_RATE_BASE,
+  HAT_RETURN_SLIDE_MAX_ELAPSED_SEC,
+  HAT_WALL_NORMAL_DOT_THRESHOLD,
+  HAT_WALL_SWEEP_MAX_STEP_PX,
+  computeHatDeflectedReturnDirection,
+  findHatWallDeflection,
+  resolveHatReturnWallSlide,
+  steerHatDeflectedReturnVelocity,
+} from './mechanics/HatWallCollision';
+export type {
+  HatDeflectionSource,
+  HatReturnSteerInput,
+  HatReturnSteerResult,
+  HatWallSweepInput,
+  HatWallSweepResult,
+} from './mechanics/HatWallCollision';
+export {
   JUICE_HARD_LANDING_SHAKE_SPEED,
   JUICE_HEAVY_LANDING_SHAKE_SPEED,
   JUICE_HIT_STOP_FRAMES,
@@ -211,7 +231,7 @@ export type {
   MovementJuiceSnapshot,
   MovementJuiceStepResult,
 } from './mechanics/MovementJuice';
-export {
+export { 
   AIR_BRAKE_DAMPING,
   AIR_BRAKE_MICRO_DRIFT_EPSILON,
   WALL_BOUNCE_HIT_STOP_FRAMES,
@@ -324,6 +344,25 @@ export type {
   PlayerFlightInput,
   StaminaRateContext,
 } from './physics/PlayerController';
+export {
+  HAT_DEFLECT_RING_DURATION_SEC,
+  HAT_DEFLECT_SPARK_COUNT,
+  HAT_GLINT_EMIT_INTERVAL_SEC,
+  HAT_RETICLE_PALETTE,
+  HAT_TRAIL_LIFETIME_SEC,
+  HAT_TRAIL_MIN_SPACING_PX,
+  HatVisualEffects,
+  MAX_HAT_DEFLECT_RINGS,
+  MAX_HAT_TRAIL_POINTS,
+  createHatVisualEffects,
+} from './render/HatVisualEffects';
+export type {
+  HatDeflectRing,
+  HatTrailPoint,
+  HatVisualEffectsOptions,
+  HatVisualEffectsSnapshot,
+  HatVisualRenderContext,
+} from './render/HatVisualEffects';
 export {
   HERO_BODY_HEIGHT,
   HERO_BODY_WIDTH,

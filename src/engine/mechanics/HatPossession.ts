@@ -7,6 +7,15 @@ import type { InputManager } from '../core/InputManager';
 import { VECTOR_ZERO_EPSILON, normalizeVector2D } from '../core/InputVector';
 import type { QaHatSnapshot } from '../core/QaBridge';
 import { HeroEntity, createDefaultLowCrownHero } from '../entities/HeroEntity';
+import type { CollisionRect, TileCollisionProvider } from '../physics/CollisionSolver';
+import {
+  HAT_RETURN_SLIDE_MAX_ELAPSED_SEC,
+  computeHatDeflectedReturnDirection,
+  findHatWallDeflection,
+  resolveHatReturnWallSlide,
+  steerHatDeflectedReturnVelocity,
+} from './HatWallCollision';
+import type { HatDeflectionSource } from './HatWallCollision';
 
 export const HAT_THROW_SPEED = 340;
 export const HAT_MAX_RANGE = 150;
@@ -61,6 +70,12 @@ export interface HatStepResult {
   didThrow: boolean;
   didCatch: boolean;
   didTimeoutRecall: boolean;
+  didDeflect: boolean;
+  deflectX: number;
+  deflectY: number;
+  deflectNormalX: number;
+  deflectNormalY: number;
+  deflectSource: HatDeflectionSource;
   targetId: string | null;
 }
 
@@ -79,6 +94,13 @@ export interface HatSnapshot {
   spinAngleRad: number;
   targetId: string | null;
   possessionRemainingSec: number;
+  deflectionCount: number;
+  hasWallDeflected: boolean;
+  lastDeflectX: number;
+  lastDeflectY: number;
+  lastDeflectNormalX: number;
+  lastDeflectNormalY: number;
+  returnCurveActive: boolean;
 }
 
 export interface HatPossessionOptions {
@@ -86,6 +108,8 @@ export interface HatPossessionOptions {
   worldBounds?: CameraBounds | null;
   eventBus?: EventBus | null;
   targetEvaluator?: HatTargetEvaluator | null;
+  tileCollisionProvider?: TileCollisionProvider | null;
+  extraColliders?: readonly CollisionRect[];
 }
 
 function sanitizeFinite(value: number | undefined, fallback = 0): number {
@@ -150,7 +174,7 @@ export function readHatInputFromManager(
   let aimDirX: number = hero.facing;
   let aimDirY = 0;
 
-  if (pointer && (pointer.hasMoved || rightClickNow)) {
+  if (pointer && (pointer.hasMoved || pointer.insideCanvas || rightClickNow)) {
     const aim = input.getAimDirection(
       mountX,
       mountY,
@@ -183,6 +207,9 @@ export class HatPossession {
   private worldBounds: CameraBounds | null;
   private readonly eventBus: EventBus | null;
   private targetEvaluator: HatTargetEvaluator | null;
+  private tileCollisionProvider: TileCollisionProvider | null;
+  private extraColliders: CollisionRect[];
+  private readonly scratchColliders: CollisionRect[] = [];
 
   private state: HatState = 'Ready';
   private x: number;
@@ -198,12 +225,25 @@ export class HatPossession {
   private targetId: string | null = null;
   private possessionRemainingSec = 0;
 
+  private deflectionCount = 0;
+  private hasWallDeflected = false;
+  private lastDeflectX = 0;
+  private lastDeflectY = 0;
+  private lastDeflectNormalX = 0;
+  private lastDeflectNormalY = 0;
+  private hasPendingReturnCurve = false;
+  private pendingReturnDirX = -1;
+  private pendingReturnDirY = 0;
+  private returnCurveActive = false;
+
   constructor(options: HatPossessionOptions = {}) {
     this.hero = options.hero ?? createDefaultLowCrownHero();
     this.worldBounds = options.worldBounds ? normalizeBounds(options.worldBounds) : null;
     this.eventBus =
       options.eventBus === undefined ? engineEventBus : options.eventBus;
     this.targetEvaluator = options.targetEvaluator ?? null;
+    this.tileCollisionProvider = options.tileCollisionProvider ?? null;
+    this.extraColliders = options.extraColliders ? [...options.extraColliders] : [];
     this.x = sanitizeFinite(this.hero.x, 0);
     this.y = sanitizeFinite(this.hero.y, 0) + HAT_MOUNT_OFFSET_Y;
     this.hero.setHasHat(true);
@@ -234,6 +274,22 @@ export class HatPossession {
     this.targetEvaluator = evaluator;
   }
 
+  public setTileCollisionProvider(provider: TileCollisionProvider | null): void {
+    this.tileCollisionProvider = provider;
+  }
+
+  public getTileCollisionProvider(): TileCollisionProvider | null {
+    return this.tileCollisionProvider;
+  }
+
+  public setExtraColliders(colliders: readonly CollisionRect[]): void {
+    this.extraColliders = [...colliders];
+  }
+
+  public getExtraColliders(): readonly CollisionRect[] {
+    return this.extraColliders;
+  }
+
   public resetToReady(emitEvent = false): void {
     const mountX = sanitizeFinite(this.hero.x, 0);
     const mountY = sanitizeFinite(this.hero.y, 0) + HAT_MOUNT_OFFSET_Y;
@@ -248,6 +304,10 @@ export class HatPossession {
     this.spinAngleRad = 0;
     this.targetId = null;
     this.possessionRemainingSec = 0;
+    this.deflectionCount = 0;
+    this.hasWallDeflected = false;
+    this.hasPendingReturnCurve = false;
+    this.returnCurveActive = false;
     this.state = 'Ready';
     this.hero.setHasHat(true);
     if (emitEvent && previousState !== 'Ready') {
@@ -281,6 +341,12 @@ export class HatPossession {
     let didThrow = false;
     let didCatch = false;
     let didTimeoutRecall = false;
+    let didDeflect = false;
+    let deflectX = this.x;
+    let deflectY = this.y;
+    let deflectNormalX = 0;
+    let deflectNormalY = 0;
+    let deflectSource: HatDeflectionSource = 'none';
 
     switch (this.state) {
       case 'Ready': {
@@ -294,6 +360,8 @@ export class HatPossession {
         this.spinAngleRad = 0;
         this.targetId = null;
         this.possessionRemainingSec = 0;
+        this.hasPendingReturnCurve = false;
+        this.returnCurveActive = false;
         this.hero.setHasHat(true);
 
         const wantsThrow = Boolean(input.throwPressed || input.throwBuffered);
@@ -321,6 +389,10 @@ export class HatPossession {
           this.stateElapsedSec = 0;
           this.spinAngleRad = 0;
           this.targetId = null;
+          this.deflectionCount = 0;
+          this.hasWallDeflected = false;
+          this.hasPendingReturnCurve = false;
+          this.returnCurveActive = false;
           this.hero.setHasHat(false);
           this.transitionTo('InFlight');
           this.eventBus?.emit('audio:sfxRequested', {
@@ -336,7 +408,8 @@ export class HatPossession {
         this.hero.setHasHat(false);
         this.flightElapsedSec += safeDt;
         this.stateElapsedSec += safeDt;
-        this.spinAngleRad = (this.spinAngleRad + HAT_SPIN_RAD_PER_SEC * safeDt) % (Math.PI * 2);
+        this.spinAngleRad =
+          (this.spinAngleRad + HAT_SPIN_RAD_PER_SEC * safeDt) % (Math.PI * 2);
 
         if (this.flightElapsedSec >= HAT_SAFETY_TIMEOUT_SEC) {
           didTimeoutRecall = true;
@@ -345,42 +418,47 @@ export class HatPossession {
           break;
         }
 
-        let hitWorldEdge = false;
+        let wallHit = false;
+        let wallHitNormalX = 0;
+        let wallHitNormalY = 0;
+        let wallHitContactX = this.x;
+        let wallHitContactY = this.y;
+        let wallHitSource: HatDeflectionSource = 'none';
+
         if (safeDt > 0) {
           const desiredStep = HAT_THROW_SPEED * safeDt;
           const remainingRange = Math.max(0, HAT_MAX_RANGE - this.distanceTraveled);
           const actualStep = Math.min(desiredStep, remainingRange);
-          let nextX = this.x + this.aimDirX * actualStep;
-          let nextY = this.y + this.aimDirY * actualStep;
-
-          if (this.worldBounds) {
-            const minX = this.worldBounds.minX + HAT_HITBOX_RADIUS;
-            const maxX = Math.max(minX, this.worldBounds.maxX - HAT_HITBOX_RADIUS);
-            const minY = this.worldBounds.minY + HAT_HITBOX_RADIUS;
-            const maxY = Math.max(minY, this.worldBounds.maxY - HAT_HITBOX_RADIUS);
-            if (nextX < minX && this.aimDirX < 0) {
-              nextX = minX;
-              hitWorldEdge = true;
-            } else if (nextX > maxX && this.aimDirX > 0) {
-              nextX = maxX;
-              hitWorldEdge = true;
-            }
-            if (nextY < minY && this.aimDirY < 0) {
-              nextY = minY;
-              hitWorldEdge = true;
-            } else if (nextY > maxY && this.aimDirY > 0) {
-              nextY = maxY;
-              hitWorldEdge = true;
-            }
-          }
-
-          const stepMoved = Math.hypot(nextX - this.x, nextY - this.y);
-          this.x = nextX;
-          this.y = nextY;
+          const colliders = this.collectNearbyColliders(
+            this.x,
+            this.y,
+            this.aimDirX * actualStep,
+            this.aimDirY * actualStep,
+          );
+          const sweep = findHatWallDeflection({
+            startX: this.x,
+            startY: this.y,
+            dirX: this.aimDirX,
+            dirY: this.aimDirY,
+            stepDistance: actualStep,
+            radius: HAT_HITBOX_RADIUS,
+            colliders,
+            worldBounds: this.worldBounds,
+          });
+          this.x = sweep.x;
+          this.y = sweep.y;
           this.distanceTraveled = Math.min(
             HAT_MAX_RANGE,
-            this.distanceTraveled + stepMoved,
+            this.distanceTraveled + sweep.traveled,
           );
+          if (sweep.hit) {
+            wallHit = true;
+            wallHitNormalX = sweep.normalX;
+            wallHitNormalY = sweep.normalY;
+            wallHitContactX = sweep.contactX;
+            wallHitContactY = sweep.contactY;
+            wallHitSource = sweep.source;
+          }
         }
 
         const evalResult = this.evaluateCurrentTarget();
@@ -397,11 +475,36 @@ export class HatPossession {
           this.vy = 0;
           this.stateElapsedSec = 0;
           this.transitionTo('RemoteInteract', evalResult.targetId);
-        } else if (
-          evalResult.outcome === 'deflect' ||
-          hitWorldEdge ||
-          this.distanceTraveled >= HAT_MAX_RANGE - 1e-4
-        ) {
+        } else if (evalResult.outcome === 'deflect' || wallHit) {
+          const rawNormalX =
+            evalResult.outcome === 'deflect'
+              ? (evalResult.normalX ?? -this.aimDirX)
+              : wallHitNormalX;
+          const rawNormalY =
+            evalResult.outcome === 'deflect'
+              ? (evalResult.normalY ?? -this.aimDirY)
+              : wallHitNormalY;
+          const norm = normalizeVector2D(rawNormalX, rawNormalY);
+          const nx = norm.active ? norm.x : -this.aimDirX;
+          const ny = norm.active ? norm.y : -this.aimDirY;
+          const cx = evalResult.outcome === 'deflect' ? this.x : wallHitContactX;
+          const cy = evalResult.outcome === 'deflect' ? this.y : wallHitContactY;
+          const source: HatDeflectionSource =
+            evalResult.outcome === 'deflect' ? 'target' : wallHitSource;
+
+          this.recordWallDeflection(nx, ny, cx, cy, mountX, mountY);
+          didDeflect = true;
+          deflectX = cx;
+          deflectY = cy;
+          deflectNormalX = nx;
+          deflectNormalY = ny;
+          deflectSource = source;
+
+          this.vx = 0;
+          this.vy = 0;
+          this.stateElapsedSec = 0;
+          this.transitionTo('TargetEval');
+        } else if (this.distanceTraveled >= HAT_MAX_RANGE - 1e-4) {
           this.vx = 0;
           this.vy = 0;
           this.stateElapsedSec = 0;
@@ -416,7 +519,8 @@ export class HatPossession {
         this.stateElapsedSec += safeDt;
         this.vx = 0;
         this.vy = 0;
-        this.spinAngleRad = (this.spinAngleRad + HAT_SPIN_RAD_PER_SEC * safeDt) % (Math.PI * 2);
+        this.spinAngleRad =
+          (this.spinAngleRad + HAT_SPIN_RAD_PER_SEC * safeDt) % (Math.PI * 2);
 
         if (this.flightElapsedSec >= HAT_SAFETY_TIMEOUT_SEC) {
           didTimeoutRecall = true;
@@ -437,7 +541,7 @@ export class HatPossession {
           this.transitionTo('RemoteInteract', evalResult.targetId);
         } else if (this.stateElapsedSec >= HAT_TARGET_EVAL_DURATION_SEC) {
           this.stateElapsedSec = 0;
-          this.aimVelocityTowardHero(mountX, mountY, HAT_RETURN_SPEED);
+          this.beginReturningToHero(mountX, mountY);
           this.transitionTo('Returning');
         }
         break;
@@ -449,7 +553,8 @@ export class HatPossession {
         this.stateElapsedSec += safeDt;
         this.vx = 0;
         this.vy = 0;
-        this.spinAngleRad = (this.spinAngleRad + HAT_SPIN_RAD_PER_SEC * safeDt) % (Math.PI * 2);
+        this.spinAngleRad =
+          (this.spinAngleRad + HAT_SPIN_RAD_PER_SEC * safeDt) % (Math.PI * 2);
 
         if (this.flightElapsedSec >= HAT_SAFETY_TIMEOUT_SEC) {
           didTimeoutRecall = true;
@@ -460,7 +565,7 @@ export class HatPossession {
 
         if (this.stateElapsedSec >= HAT_REMOTE_INTERACT_DURATION_SEC) {
           this.stateElapsedSec = 0;
-          this.aimVelocityTowardHero(mountX, mountY, HAT_RETURN_SPEED);
+          this.beginReturningToHero(mountX, mountY);
           this.transitionTo('Returning', this.targetId ?? undefined);
         }
         break;
@@ -476,7 +581,8 @@ export class HatPossession {
         if (input.releasePressed || this.possessionRemainingSec <= 0) {
           this.stateElapsedSec = 0;
           this.flightElapsedSec = 0;
-          this.aimVelocityTowardHero(mountX, mountY, HAT_RETURN_SPEED);
+          this.hasPendingReturnCurve = false;
+          this.beginReturningToHero(mountX, mountY);
           this.transitionTo('Returning', this.targetId ?? undefined);
         }
         break;
@@ -508,10 +614,48 @@ export class HatPossession {
         }
 
         if (safeDt > 0 && dist > VECTOR_ZERO_EPSILON) {
-          const dirX = dx / dist;
-          const dirY = dy / dist;
-          this.vx = dirX * HAT_RETURN_SPEED;
-          this.vy = dirY * HAT_RETURN_SPEED;
+          const steered = steerHatDeflectedReturnVelocity({
+            currentVx: this.vx,
+            currentVy: this.vy,
+            hatX: this.x,
+            hatY: this.y,
+            mountX,
+            mountY,
+            returnSpeed: HAT_RETURN_SPEED,
+            dt: safeDt,
+            stateElapsedSec: this.stateElapsedSec,
+            flightElapsedSec: this.flightElapsedSec,
+            curveActive: this.returnCurveActive,
+            fallbackDirX: -this.aimDirX,
+            fallbackDirY: -this.aimDirY,
+          });
+          this.vx = steered.vx;
+          this.vy = steered.vy;
+          this.returnCurveActive = steered.curveActive;
+
+          if (
+            this.returnCurveActive &&
+            this.stateElapsedSec <= HAT_RETURN_SLIDE_MAX_ELAPSED_SEC
+          ) {
+            const colliders = this.collectNearbyColliders(
+              this.x,
+              this.y,
+              this.vx * safeDt,
+              this.vy * safeDt,
+            );
+            const slid = resolveHatReturnWallSlide(
+              this.x,
+              this.y,
+              this.vx,
+              this.vy,
+              safeDt,
+              HAT_HITBOX_RADIUS,
+              colliders,
+            );
+            this.vx = slid.vx;
+            this.vy = slid.vy;
+          }
+
           this.x += this.vx * safeDt;
           this.y += this.vy * safeDt;
           const postDist = Math.hypot(mountX - this.x, mountY - this.y);
@@ -537,6 +681,12 @@ export class HatPossession {
       didThrow,
       didCatch,
       didTimeoutRecall,
+      didDeflect,
+      deflectX,
+      deflectY,
+      deflectNormalX,
+      deflectNormalY,
+      deflectSource,
       targetId: this.targetId,
     };
   }
@@ -557,6 +707,13 @@ export class HatPossession {
       spinAngleRad: this.spinAngleRad,
       targetId: this.targetId,
       possessionRemainingSec: this.possessionRemainingSec,
+      deflectionCount: this.deflectionCount,
+      hasWallDeflected: this.hasWallDeflected,
+      lastDeflectX: this.lastDeflectX,
+      lastDeflectY: this.lastDeflectY,
+      lastDeflectNormalX: this.lastDeflectNormalX,
+      lastDeflectNormalY: this.lastDeflectNormalY,
+      returnCurveActive: this.returnCurveActive,
     };
   }
 
@@ -566,6 +723,72 @@ export class HatPossession {
       x: sanitizeFinite(this.x, 0),
       y: sanitizeFinite(this.y, 0),
     };
+  }
+
+  private collectNearbyColliders(
+    x: number,
+    y: number,
+    dx: number,
+    dy: number,
+  ): CollisionRect[] {
+    this.scratchColliders.length = 0;
+    const heroPads = this.hero.getSolidPads();
+    for (let i = 0; i < heroPads.length; i += 1) {
+      this.scratchColliders.push(heroPads[i]);
+    }
+    for (let i = 0; i < this.extraColliders.length; i += 1) {
+      this.scratchColliders.push(this.extraColliders[i]);
+    }
+    if (this.tileCollisionProvider) {
+      const margin = HAT_HITBOX_RADIUS + 16;
+      const minX = Math.min(x, x + dx) - margin;
+      const maxX = Math.max(x, x + dx) + margin;
+      const minY = Math.min(y, y + dy) - margin;
+      const maxY = Math.max(y, y + dy) + margin;
+      this.tileCollisionProvider.querySolidRects(
+        minX,
+        minY,
+        maxX,
+        maxY,
+        this.scratchColliders,
+      );
+    }
+    return this.scratchColliders;
+  }
+
+  private recordWallDeflection(
+    normalX: number,
+    normalY: number,
+    contactX: number,
+    contactY: number,
+    mountX: number,
+    mountY: number,
+  ): void {
+    this.deflectionCount += 1;
+    this.hasWallDeflected = true;
+    this.lastDeflectX = contactX;
+    this.lastDeflectY = contactY;
+    this.lastDeflectNormalX = normalX;
+    this.lastDeflectNormalY = normalY;
+
+    const deflectedDir = computeHatDeflectedReturnDirection(
+      this.aimDirX,
+      this.aimDirY,
+      normalX,
+      normalY,
+      this.x,
+      this.y,
+      mountX,
+      mountY,
+    );
+    this.pendingReturnDirX = deflectedDir.x;
+    this.pendingReturnDirY = deflectedDir.y;
+    this.hasPendingReturnCurve = true;
+
+    this.eventBus?.emit('audio:sfxRequested', {
+      sfxId: 'hat_deflect',
+      volume: 0.55,
+    });
   }
 
   private evaluateCurrentTarget(): HatTargetEvaluation {
@@ -582,6 +805,18 @@ export class HatPossession {
       flightElapsedSec: this.flightElapsedSec,
       hero: this.hero,
     });
+  }
+
+  private beginReturningToHero(mountX: number, mountY: number): void {
+    if (this.hasPendingReturnCurve) {
+      this.vx = this.pendingReturnDirX * HAT_RETURN_SPEED;
+      this.vy = this.pendingReturnDirY * HAT_RETURN_SPEED;
+      this.returnCurveActive = true;
+      this.hasPendingReturnCurve = false;
+      return;
+    }
+    this.returnCurveActive = false;
+    this.aimVelocityTowardHero(mountX, mountY, HAT_RETURN_SPEED);
   }
 
   private aimVelocityTowardHero(
@@ -609,6 +844,8 @@ export class HatPossession {
     this.spinAngleRad = 0;
     this.targetId = null;
     this.possessionRemainingSec = 0;
+    this.hasPendingReturnCurve = false;
+    this.returnCurveActive = false;
     this.hero.setHasHat(true);
     this.transitionTo('Ready');
     this.eventBus?.emit('audio:sfxRequested', {
