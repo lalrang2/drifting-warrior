@@ -45,6 +45,17 @@ export interface QaHatSnapshot {
   y: number;
 }
 
+export interface QaRemoteInteractableSnapshot {
+  id: string;
+  kind: 'lever' | 'switch' | 'bell';
+  active: boolean;
+  isAncientProtected: boolean;
+  lockReleased: boolean;
+  activationCount: number;
+  blockedAttempts: number;
+  inRange: boolean;
+}
+
 export interface QaSnapshot {
   fps: number;
   tickCount: number;
@@ -59,6 +70,7 @@ export interface QaSnapshot {
   player?: QaPlayerSnapshot;
   hat?: QaHatSnapshot;
   worldBounds?: QaWorldBounds;
+  remoteInteractables?: readonly QaRemoteInteractableSnapshot[];
 }
 
 export interface QaSnapshotSource {
@@ -74,6 +86,7 @@ export interface QaSnapshotSource {
   getPlayer?: () => QaPlayerSnapshot | undefined;
   getHat?: () => QaHatSnapshot | undefined;
   getWorldBounds?: () => QaWorldBounds | undefined;
+  getRemoteInteractables?: () => readonly QaRemoteInteractableSnapshot[] | undefined;
   setStaminaForTest?: (value: number) => number | void;
 }
 
@@ -178,6 +191,28 @@ function cloneWorldBounds(
   return Object.freeze(cloned);
 }
 
+function cloneRemoteInteractables(
+  items: readonly QaRemoteInteractableSnapshot[] | undefined,
+): readonly QaRemoteInteractableSnapshot[] | undefined {
+  if (!items) {
+    return undefined;
+  }
+  return Object.freeze(
+    items.map((item) =>
+      Object.freeze({
+        id: item.id,
+        kind: item.kind,
+        active: Boolean(item.active),
+        isAncientProtected: Boolean(item.isAncientProtected),
+        lockReleased: Boolean(item.lockReleased),
+        activationCount: Math.max(0, Math.floor(sanitizeFinite(item.activationCount))),
+        blockedAttempts: Math.max(0, Math.floor(sanitizeFinite(item.blockedAttempts))),
+        inRange: Boolean(item.inRange),
+      }),
+    ),
+  );
+}
+
 export class QaBridge {
   private source: QaSnapshotSource | null = null;
   private readonly api: DwQaApi;
@@ -219,6 +254,9 @@ export class QaBridge {
     const player = clonePlayerSnapshot(src?.getPlayer?.());
     const hat = cloneHatSnapshot(src?.getHat?.());
     const worldBounds = cloneWorldBounds(src?.getWorldBounds?.());
+    const remoteInteractables = cloneRemoteInteractables(
+      src?.getRemoteInteractables?.(),
+    );
 
     const snapshot: QaSnapshot = {
       fps: sanitizeFinite(src?.getFps() ?? 0),
@@ -243,6 +281,9 @@ export class QaBridge {
     }
     if (worldBounds !== undefined) {
       snapshot.worldBounds = worldBounds;
+    }
+    if (remoteInteractables !== undefined) {
+      snapshot.remoteInteractables = remoteInteractables;
     }
 
     return Object.freeze(snapshot);

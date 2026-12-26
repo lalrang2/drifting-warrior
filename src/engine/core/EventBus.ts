@@ -91,6 +91,25 @@ export type EngineEventMap = {
   'narrative:dialogueRequested': { npcId: string; treeId: string };
   'narrative:dialogueClosed': { npcId: string; treeId: string };
   'quest:updated': { questId: string; status: QuestStatus };
+  'puzzle:remoteActivated': {
+    targetId: string;
+    kind: 'lever' | 'switch' | 'bell';
+    active: boolean;
+    activationCount: number;
+    x: number;
+    y: number;
+  };
+  'puzzle:remoteBlocked': {
+    targetId: string;
+    kind: 'lever' | 'switch' | 'bell';
+    reason: 'ancient_protected';
+    x: number;
+    y: number;
+  };
+  'puzzle:lockOpened': {
+    lockId: string;
+    unlockedTargetIds: string[];
+  };
   'fragment:collected': {
     fragmentId: string;
     totalGenuine: number;
