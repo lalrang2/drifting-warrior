@@ -118,6 +118,7 @@ export type {
   QaCameraSnapshot,
   QaHatSnapshot,
   QaPlayerSnapshot,
+  QaRemoteInteractableSnapshot,
   QaSnapshot,
   QaSnapshotSource,
   QaWorldBounds,
@@ -231,7 +232,8 @@ export type {
   MovementJuiceSnapshot,
   MovementJuiceStepResult,
 } from './mechanics/MovementJuice';
-export { 
+export * from './mechanics/RemoteInteractables';
+export {
   AIR_BRAKE_DAMPING,
   AIR_BRAKE_MICRO_DRIFT_EPSILON,
   WALL_BOUNCE_HIT_STOP_FRAMES,
@@ -447,6 +449,35 @@ export type {
   CameraDrawState,
   CanvasDisplayMetrics,
 } from './render/PixelCanvas';
+export {
+  MAX_REMOTE_VISUAL_HEX_FLASHES,
+  REMOTE_BELL_SPRITE_SIZE,
+  REMOTE_INTERACTABLE_PALETTE,
+  REMOTE_LEVER_SPRITE_SIZE,
+  REMOTE_RANGE_DOT_COUNT,
+  REMOTE_RANGE_RING_RADIUS,
+  REMOTE_SWITCH_SPRITE_SIZE,
+  REMOTE_WARD_BARRIER_TILE_SIZE,
+  REMOTE_WARD_HEX_MAX_RADIUS,
+  RemoteInteractableRenderer,
+  buildBellPixelGrid,
+  buildLeverPixelGrid,
+  buildSwitchPixelGrid,
+  buildWardBarrierTileGrid,
+  computeHexagonVertices,
+  createRemoteInteractableRenderer,
+  isPointWithinHatRange,
+} from './render/RemoteInteractableRenderer';
+export type {
+  RemoteBellPose,
+  RemoteHexFlash,
+  RemoteInteractableRenderContext,
+  RemoteInteractableRendererOptions,
+  RemoteInteractableRendererSnapshot,
+  RemoteRangeIndicatorMode,
+  RemoteSpritePixelGrid,
+  RemoteSwitchVisualState,
+} from './render/RemoteInteractableRenderer';
 export {
   LOW_CROWN_DIEGETIC_PLAQUES,
   LOW_CROWN_PLAYGROUND_ALL_COLLIDERS,

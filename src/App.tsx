@@ -2,13 +2,16 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { CSSProperties } from 'react';
 import type { ActiveMode, PlayerMovementState, RegionId } from './data/schemas';
 import {
+  HAT_MAX_RANGE,
   HERO_DEFAULT_MAX_HP,
   HERO_DEFAULT_MAX_REPAIR_CHARGES,
   HERO_DEFAULT_MAX_STAMINA,
   HERO_LOW_STAMINA_THRESHOLD,
+  LOW_CROWN_PLAYGROUND_ALL_COLLIDERS,
   LOW_CROWN_WORLD_HEIGHT,
   LOW_CROWN_WORLD_WIDTH,
   PixelCanvas,
+  RemoteInteractableSystem,
   computeIntegerCanvasMetrics,
   createBoundsFromSize,
   createCamera,
@@ -18,13 +21,21 @@ import {
   createHatVisualEffects,
   createInputManager,
   createLowCrownPlayground,
+  createLowCrownRemoteInteractables,
   createMovementJuice,
   createPlayerController,
+  createRemoteInteractableRenderer,
   engineEventBus,
   engineQaBridge,
   snapPixelCoord,
 } from './engine';
-import type { GameLoop, InputManager } from './engine';
+import type {
+  CollisionRect,
+  GameLoop,
+  InputManager,
+  QaRemoteInteractableSnapshot,
+  RemoteInteractableSnapshot,
+} from './engine';
 import { CoreHud } from './ui/hud/CoreHud';
 import { UI_PALETTE, UI_Z_LAYERS, VIRTUAL_HEIGHT, VIRTUAL_WIDTH } from './ui/theme';
 
@@ -154,6 +165,57 @@ export function App() {
     });
     const playground = createLowCrownPlayground(engineEventBus);
     playground.applyTo(heroEntity, playerController);
+    const basePlayerExtraColliders = [...playerController.getExtraColliders()];
+
+    const particlePool = pixelCanvas.getParticlePool();
+    const remoteInteractables = new RemoteInteractableSystem({
+      eventBus: engineEventBus,
+      particlePool,
+    });
+    const lowCrownInteractables = createLowCrownRemoteInteractables(
+      LOW_CROWN_PLAYGROUND_ALL_COLLIDERS,
+    );
+    remoteInteractables.registerMany(lowCrownInteractables);
+    const lowCrownInteractableIds = lowCrownInteractables.map((item) => item.id);
+
+    const remoteInteractableRenderer = createRemoteInteractableRenderer({
+      eventBus: engineEventBus,
+    });
+    remoteInteractableRenderer.warmDefaultSprites();
+
+    const getCombinedWorldColliders = (): CollisionRect[] => [
+      ...LOW_CROWN_PLAYGROUND_ALL_COLLIDERS,
+      ...remoteInteractables.getBarrierColliders(),
+    ];
+    let syncedBarrierVersion = -1;
+    const syncBarrierColliders = (): void => {
+      const version = remoteInteractables.getBarrierVersion();
+      if (version === syncedBarrierVersion) {
+        return;
+      }
+      syncedBarrierVersion = version;
+      const barriers = remoteInteractables.getBarrierColliders();
+      playerController.setExtraColliders([...basePlayerExtraColliders, ...barriers]);
+      hatPossession.setExtraColliders([
+        ...LOW_CROWN_PLAYGROUND_ALL_COLLIDERS,
+        ...barriers,
+      ]);
+    };
+    syncBarrierColliders();
+    hatPossession.setTargetEvaluator(
+      remoteInteractables.createHatTargetEvaluator(getCombinedWorldColliders),
+    );
+
+    const collectInteractableSnapshots = (): RemoteInteractableSnapshot[] => {
+      const snapshots: RemoteInteractableSnapshot[] = [];
+      for (let i = 0; i < lowCrownInteractableIds.length; i += 1) {
+        const snap = remoteInteractables.getById(lowCrownInteractableIds[i]);
+        if (snap) {
+          snapshots.push(snap);
+        }
+      }
+      return snapshots;
+    };
 
     const camera = createCamera({
       viewportWidth: VIRTUAL_WIDTH,
@@ -165,7 +227,6 @@ export function App() {
     pixelCanvas.setHero(heroEntity);
     pixelCanvas.setPlayground(playground);
 
-    const particlePool = pixelCanvas.getParticlePool();
     const hatVisualEffects = createHatVisualEffects({
       particlePool,
     });
@@ -272,6 +333,15 @@ export function App() {
         canvasCtx.scale(drawState.zoom, drawState.zoom);
       }
       canvasCtx.translate(-drawState.drawX, -drawState.drawY);
+      remoteInteractableRenderer.render(canvasCtx, {
+        interactables: collectInteractableSnapshots(),
+        hero: heroEntity,
+        hat: hatSnap,
+        inputManager,
+        camera,
+        paused,
+        elapsedSec,
+      });
       hatVisualEffects.renderWorldEffects(canvasCtx, {
         hero: heroEntity,
         hat: hatSnap,
@@ -337,7 +407,11 @@ export function App() {
         const stepResult = playerController.update(inputManager, dt);
         if (!stepResult.hitStopActive) {
           const hatStep = hatPossession.update(inputManager, camera, dt);
+          remoteInteractables.notifyHatDeflection(hatStep);
           hatVisualEffects.update(hatPossession.getSnapshot(), hatStep, dt);
+          remoteInteractables.update(dt);
+          remoteInteractableRenderer.update(dt);
+          syncBarrierColliders();
           heroEntity.updateRenderState(dt);
         }
         const juiceResult = movementJuice.processPlayerStep(
@@ -436,6 +510,31 @@ export function App() {
         maxX: worldBounds.maxX,
         maxY: worldBounds.maxY,
       }),
+      getRemoteInteractables: (): QaRemoteInteractableSnapshot[] => {
+        const list: QaRemoteInteractableSnapshot[] = [];
+        for (let i = 0; i < lowCrownInteractableIds.length; i += 1) {
+          const snap = remoteInteractables.getById(lowCrownInteractableIds[i]);
+          if (!snap) {
+            continue;
+          }
+          list.push({
+            id: snap.id,
+            kind: snap.kind,
+            active: snap.active,
+            isAncientProtected: snap.isAncientProtected,
+            lockReleased: snap.lockReleased,
+            activationCount: snap.activationCount,
+            blockedAttempts: snap.blockedAttempts,
+            inRange: remoteInteractables.isInThrowRange(
+              heroEntity.x,
+              heroEntity.y,
+              snap.id,
+              HAT_MAX_RANGE,
+            ),
+          });
+        }
+        return list;
+      },
       setStaminaForTest: (value: number) => {
         const next = playerController.setStaminaForTest(value);
         syncReactHud(gameLoop);
@@ -482,6 +581,8 @@ export function App() {
       unregisterQa();
       gameLoop.destroy();
       gameLoopRef.current = null;
+      remoteInteractableRenderer.destroy();
+      remoteInteractables.clear();
       hatVisualEffects.clear();
       hatPossession.resetToReady();
       movementJuice.destroy();
