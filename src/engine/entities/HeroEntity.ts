@@ -24,6 +24,11 @@ export const HERO_STAMINA_UNLOCK_THRESHOLD = 20;
 export const HERO_DEFAULT_MAX_REPAIR_CHARGES = 3;
 export const HERO_SQUASH_RECOVER_SEC = 0.14;
 export const HERO_DROP_THROUGH_DURATION_SEC = 0.22;
+export const HERO_DEFAULT_IFRAMES_SEC = 0.75;
+export const HERO_POST_POSSESSION_IFRAMES_SEC = 0.4;
+export const HERO_DESTROYED_VESSEL_SHOCK_DAMAGE = 10;
+export const HERO_DESTROYED_VESSEL_STAMINA_FRACTION = 0.5;
+export const HERO_POSSESSION_EJECT_VY = -195;
 
 export const LOW_CROWN_FLOOR_TOP_Y = 19 * TILE_SIZE;
 export const HERO_SPAWN_CLEARANCE_PX = 33;
@@ -97,7 +102,29 @@ export interface HeroRenderState {
   squashAnchor: HeroSquashAnchor;
   tiltRad: number;
   hitFlash: boolean;
+  invulnerable: boolean;
   tickCount: number;
+}
+
+export interface HeroDamageOptions {
+  source?: string;
+  iframeDurationSec?: number;
+  bypassInvulnerability?: boolean;
+  bypassPossessionProtection?: boolean;
+  knockbackVx?: number;
+  knockbackVy?: number;
+  triggerFlash?: boolean;
+}
+
+export interface HeroDamageResult {
+  damageApplied: number;
+  hpRemaining: number;
+  maxHp: number;
+  knockedOut: boolean;
+  blockedByInvulnerability: boolean;
+  blockedByPossession: boolean;
+  invulnerableRemainingSec: number;
+  source: string;
 }
 
 export interface HeroEntitySnapshot {
@@ -118,6 +145,7 @@ export interface HeroEntitySnapshot {
   hitboxHeight: number;
   repairCharges: number;
   maxRepairCharges: number;
+  invulnerableRemainingSec: number;
   unlockedArts: number[];
 }
 
@@ -137,6 +165,7 @@ export interface HeroEntityOptions {
   hasHat?: boolean;
   repairCharges?: number;
   maxRepairCharges?: number;
+  invulnerableRemainingSec?: number;
   unlockedArts?: readonly number[];
   spawnPad?: SolidGroundPad;
   solidPads?: readonly SolidGroundPad[];
@@ -225,6 +254,7 @@ export class HeroEntity {
   private dropThroughTimerSec = 0;
   private dropThroughPlatformId: string | null = null;
   private wallContactSide: -1 | 0 | 1 = 0;
+  private invulnerableRemainingSec = 0;
 
   private thrustDirX = 0;
   private thrustDirY = 0;
@@ -283,6 +313,10 @@ export class HeroEntity {
         0,
         this.maxRepairCharges,
       ),
+    );
+    this.invulnerableRemainingSec = Math.max(
+      0,
+      sanitizeFinite(options.invulnerableRemainingSec, 0),
     );
     this.unlockedArts = options.unlockedArts
       ? Array.from(new Set(options.unlockedArts)).sort((a, b) => a - b)
@@ -367,6 +401,170 @@ export class HeroEntity {
     }
   }
 
+  public grantInvulnerability(
+    durationSec = HERO_POST_POSSESSION_IFRAMES_SEC,
+  ): number {
+    const safeDur = Math.max(0, sanitizeFinite(durationSec, 0));
+    if (safeDur > this.invulnerableRemainingSec) {
+      this.invulnerableRemainingSec = safeDur;
+    }
+    return this.invulnerableRemainingSec;
+  }
+
+  public clearInvulnerability(): void {
+    this.invulnerableRemainingSec = 0;
+  }
+
+  public isInvulnerable(): boolean {
+    return this.invulnerableRemainingSec > 0;
+  }
+
+  public getInvulnerabilityRemainingSec(): number {
+    return this.invulnerableRemainingSec;
+  }
+
+  public advanceInvulnerability(dt: number): number {
+    if (this.invulnerableRemainingSec <= 0) {
+      return 0;
+    }
+    const safeDt = Math.max(0, sanitizeFinite(dt, 0));
+    this.invulnerableRemainingSec = Math.max(
+      0,
+      this.invulnerableRemainingSec - safeDt,
+    );
+    return this.invulnerableRemainingSec;
+  }
+
+  public applyDamage(
+    amount: number,
+    options: HeroDamageOptions = {},
+  ): HeroDamageResult {
+    const source = options.source ?? 'unknown';
+    const rawDamage = Math.max(0, sanitizeFinite(amount, 0));
+
+    if (this.state === 'Possessing' && !options.bypassPossessionProtection) {
+      return {
+        damageApplied: 0,
+        hpRemaining: this.hp,
+        maxHp: this.maxHp,
+        knockedOut: false,
+        blockedByInvulnerability: false,
+        blockedByPossession: true,
+        invulnerableRemainingSec: this.invulnerableRemainingSec,
+        source,
+      };
+    }
+
+    if (this.invulnerableRemainingSec > 0 && !options.bypassInvulnerability) {
+      return {
+        damageApplied: 0,
+        hpRemaining: this.hp,
+        maxHp: this.maxHp,
+        knockedOut: false,
+        blockedByInvulnerability: true,
+        blockedByPossession: false,
+        invulnerableRemainingSec: this.invulnerableRemainingSec,
+        source,
+      };
+    }
+
+    if (rawDamage <= 0) {
+      return {
+        damageApplied: 0,
+        hpRemaining: this.hp,
+        maxHp: this.maxHp,
+        knockedOut: this.hp <= 0,
+        blockedByInvulnerability: false,
+        blockedByPossession: false,
+        invulnerableRemainingSec: this.invulnerableRemainingSec,
+        source,
+      };
+    }
+
+    const prevHp = this.hp;
+    this.hp = Math.max(0, this.hp - rawDamage);
+    const damageApplied = prevHp - this.hp;
+    const iframeDur =
+      options.iframeDurationSec !== undefined
+        ? Math.max(0, sanitizeFinite(options.iframeDurationSec, HERO_DEFAULT_IFRAMES_SEC))
+        : HERO_DEFAULT_IFRAMES_SEC;
+    if (iframeDur > 0) {
+      this.grantInvulnerability(iframeDur);
+    }
+    if (typeof options.knockbackVx === 'number' && Number.isFinite(options.knockbackVx)) {
+      this.vx = options.knockbackVx;
+    }
+    if (typeof options.knockbackVy === 'number' && Number.isFinite(options.knockbackVy)) {
+      this.vy = options.knockbackVy;
+    }
+    if (options.triggerFlash ?? true) {
+      this.triggerHitFlash(0.12);
+    }
+
+    return {
+      damageApplied,
+      hpRemaining: this.hp,
+      maxHp: this.maxHp,
+      knockedOut: this.hp <= 0,
+      blockedByInvulnerability: false,
+      blockedByPossession: false,
+      invulnerableRemainingSec: this.invulnerableRemainingSec,
+      source,
+    };
+  }
+
+  public applyOverflowShockDamage(
+    amount = HERO_DESTROYED_VESSEL_SHOCK_DAMAGE,
+    postIframesSec = HERO_POST_POSSESSION_IFRAMES_SEC,
+    source = 'vessel_destroyed_shock',
+  ): HeroDamageResult {
+    const result = this.applyDamage(amount, {
+      source,
+      iframeDurationSec: postIframesSec,
+      bypassInvulnerability: true,
+      bypassPossessionProtection: true,
+      triggerFlash: true,
+    });
+    const safePostIframes = Math.max(0, sanitizeFinite(postIframesSec, 0));
+    if (safePostIframes > 0) {
+      this.grantInvulnerability(safePostIframes);
+      result.invulnerableRemainingSec = this.invulnerableRemainingSec;
+    }
+    return result;
+  }
+
+  public heal(amount: number): number {
+    const healAmount = Math.max(0, sanitizeFinite(amount, 0));
+    if (healAmount <= 0 || this.hp >= this.maxHp) {
+      return 0;
+    }
+    const prevHp = this.hp;
+    this.hp = Math.min(this.maxHp, this.hp + healAmount);
+    return this.hp - prevHp;
+  }
+
+  public restoreFullStamina(): number {
+    this.isStaminaLocked = false;
+    return this.setStamina(this.maxStamina, true);
+  }
+
+  public restoreStaminaFraction(
+    fraction = HERO_DESTROYED_VESSEL_STAMINA_FRACTION,
+  ): number {
+    const clampedFraction = clampValue(
+      sanitizeFinite(fraction, HERO_DESTROYED_VESSEL_STAMINA_FRACTION),
+      0,
+      1,
+    );
+    const target = this.maxStamina * clampedFraction;
+    const unlock =
+      clampedFraction >= 0.2 || target >= HERO_STAMINA_UNLOCK_THRESHOLD;
+    if (unlock) {
+      this.isStaminaLocked = false;
+    }
+    return this.setStamina(target, unlock);
+  }
+
   public findPadDirectlyBelow(maxDistancePx = 2): SolidGroundPad | null {
     const bounds = this.getHitboxBounds();
     const tolerance = Math.max(0, sanitizeFinite(maxDistancePx, 2));
@@ -416,6 +614,7 @@ export class HeroEntity {
     this.dropThroughTimerSec = 0;
     this.dropThroughPlatformId = null;
     this.wallContactSide = 0;
+    this.invulnerableRemainingSec = 0;
     this.state = this.grounded ? 'GroundIdle' : 'AirborneDrift';
     this.stamina = this.maxStamina;
     this.isStaminaLocked = false;
@@ -567,6 +766,8 @@ export class HeroEntity {
       this.animTickCount += 1;
     }
 
+    this.advanceInvulnerability(safeDt);
+
     const isBoosting = this.state === 'AirborneBoost' || this.state === 'AirDash';
     if (this.scaleTimerSec > 0) {
       this.scaleTimerSec = Math.max(0, this.scaleTimerSec - safeDt);
@@ -635,6 +836,7 @@ export class HeroEntity {
       squashAnchor,
       tiltRad: this.tiltRad,
       hitFlash: this.hitFlashRemainingSec > 0,
+      invulnerable: this.invulnerableRemainingSec > 0,
       tickCount: this.animTickCount,
     };
   }
@@ -721,6 +923,7 @@ export class HeroEntity {
       hitboxHeight: HERO_HITBOX_HEIGHT,
       repairCharges: this.repairCharges,
       maxRepairCharges: this.maxRepairCharges,
+      invulnerableRemainingSec: this.invulnerableRemainingSec,
       unlockedArts: [...this.unlockedArts],
     };
   }
