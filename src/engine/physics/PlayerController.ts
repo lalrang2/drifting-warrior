@@ -29,6 +29,10 @@ import {
   COLLISION_SEAM_EPSILON,
   CollisionSolver,
   createCollisionSolver,
+  getSlopeDirection,
+  getSlopeSurfaceY,
+  isSlopeRect,
+  isValidCollisionRect,
 } from './CollisionSolver';
 import type {
   CollisionRect,
@@ -339,6 +343,26 @@ export class PlayerController {
       : null;
   }
 
+  public getSnapshot(): QaPlayerSnapshot {
+    const maxStamina =
+      Number.isFinite(this.hero.maxStamina) && this.hero.maxStamina > 0
+        ? this.hero.maxStamina
+        : STAMINA_DEFAULT_MAX;
+    return {
+      x: sanitizeFinite(this.hero.x, 0),
+      y: sanitizeFinite(this.hero.y, 0),
+      vx: sanitizeFinite(this.hero.vx, 0),
+      vy: sanitizeFinite(this.hero.vy, 0),
+      stamina: clampStaminaValue(this.hero.stamina, maxStamina),
+      maxStamina,
+      isStaminaLocked: Boolean(this.hero.isStaminaLocked),
+      grounded: Boolean(this.hero.grounded),
+      state: this.hero.state,
+      hp: sanitizeFinite(this.hero.hp, 0),
+      maxHp: sanitizeFinite(this.hero.maxHp, 100),
+    };
+  }
+
   public setStaminaForTest(value: number): number {
     const previousLocked = this.hero.isStaminaLocked;
     const previousLow = this.hero.stamina < STAMINA_LOW_WARNING_THRESHOLD;
@@ -411,6 +435,65 @@ export class PlayerController {
       typeof dt === 'number' && Number.isFinite(dt) && dt > 0
         ? Math.min(dt, MAX_FRAME_DELTA_SEC)
         : 0;
+
+    if (this.hero.state === 'Possessing') {
+      this.hitStopFramesRemaining = 0;
+      this.lastCollisionResult = null;
+      this.groundJumpTracker.reset();
+      this.hero.setThrustDirection(0, 0);
+      this.hero.setWallContactSide(0);
+      const clampedEdge = this.clampHeroToWorldBounds();
+      const pausedResult: PlayerControllerStepResult = {
+        x: sanitizeFinite(this.hero.x, 0),
+        y: sanitizeFinite(this.hero.y, 0),
+        vx: sanitizeFinite(this.hero.vx, 0),
+        vy: sanitizeFinite(this.hero.vy, 0),
+        speed: Math.hypot(
+          sanitizeFinite(this.hero.vx, 0),
+          sanitizeFinite(this.hero.vy, 0),
+        ),
+        stamina: clampStaminaValue(this.hero.stamina, this.hero.maxStamina),
+        maxStamina: this.hero.maxStamina,
+        staminaDelta: 0,
+        staminaRatePerSec: 0,
+        isStaminaLow: this.hero.stamina < STAMINA_LOW_WARNING_THRESHOLD,
+        isStaminaLocked: this.hero.isStaminaLocked,
+        isStaminaFall: false,
+        grounded: this.hero.grounded,
+        landed: false,
+        hitFloor: false,
+        hitCeiling: false,
+        hitWallLeft: false,
+        hitWallRight: false,
+        cornerNudgedX: 0,
+        cornerNudgedY: 0,
+        state: 'Possessing',
+        previousState: 'Possessing',
+        isThrusting: false,
+        isBoosting: false,
+        isAirBraking: false,
+        isWallSliding: false,
+        wallContactSide: 0,
+        didWallBounce: false,
+        wallBounceDirection: 0,
+        wallBounceContactX: sanitizeFinite(this.hero.x, 0),
+        wallBounceContactY: sanitizeFinite(this.hero.y, 0),
+        hitStopFrames: 0,
+        hitStopActive: false,
+        clampedEdge,
+        didJump: false,
+        didCoyoteJump: false,
+        didBufferedJump: false,
+        didDropThrough: false,
+        didEarlyReleaseCut: false,
+        isJumping: false,
+      };
+      this.lastStepResult = pausedResult;
+      return {
+        ...pausedResult,
+        clampedEdge: { ...pausedResult.clampedEdge },
+      };
+    }
 
     if (this.hitStopFramesRemaining > 0 && safeDt > 0) {
       this.hitStopFramesRemaining -= 1;
@@ -523,8 +606,7 @@ export class PlayerController {
     const canControlFlight =
       !previousLocked &&
       previousStamina > STAMINA_MIN &&
-      previousState !== 'ScriptedCutscene' &&
-      previousState !== 'Possessing';
+      previousState !== 'ScriptedCutscene';
     const takingOffFromGround =
       wasGrounded && canControlFlight && dirY < FLIGHT_UPWARD_GRAVITY_CUTOFF;
 
@@ -541,6 +623,10 @@ export class PlayerController {
     const currentGroundPad = wasGrounded
       ? this.resolveCurrentGroundPad(staticColliders)
       : null;
+    const currentSlopeDir =
+      currentGroundPad && isSlopeRect(currentGroundPad)
+        ? getSlopeDirection(currentGroundPad)
+        : 0;
 
     const jumpPre = this.groundJumpTracker.preStep({
       dt: safeDt,
@@ -593,8 +679,7 @@ export class PlayerController {
       previousLocked &&
       !wasGrounded &&
       !jumpPre.useJumpPhysics &&
-      previousState !== 'ScriptedCutscene' &&
-      previousState !== 'Possessing';
+      previousState !== 'ScriptedCutscene';
 
     if (isBoosting && !hasDirectionalInput) {
       dirX = 0;
@@ -631,7 +716,7 @@ export class PlayerController {
           vx = braked.vx;
         }
       } else if (jumpPre.didDropThrough) {
-        vx = this.stepGroundHorizontalVelocity(vx, steerX, safeDt);
+        vx = this.stepGroundHorizontalVelocity(vx, steerX, safeDt, currentSlopeDir);
         vy = Math.min(STAMINA_FALL_TERMINAL_VEL, vy + STAMINA_FALL_GRAVITY * safeDt);
       } else if (isFullAirBrake) {
         const braked = applyAirBrakeDamping(vx, vy, safeDt, true);
@@ -678,7 +763,7 @@ export class PlayerController {
           }
         }
       } else if (wasGrounded && !takingOffFromGround) {
-        vx = this.stepGroundHorizontalVelocity(vx, steerX, safeDt);
+        vx = this.stepGroundHorizontalVelocity(vx, steerX, safeDt, currentSlopeDir);
         vy = 0;
       } else if (inStaminaFall) {
         if (airBrakeHeld) {
@@ -704,14 +789,10 @@ export class PlayerController {
             vx = 0;
           }
         }
-        if (vy < 0) {
-          const upDamp = Math.max(0, 1 - FLIGHT_AIR_DRAG * safeDt);
-          vy *= upDamp;
-        }
-        vy += STAMINA_FALL_GRAVITY * safeDt;
-        if (vy > STAMINA_FALL_TERMINAL_VEL) {
-          vy = STAMINA_FALL_TERMINAL_VEL;
-        }
+        vy = Math.min(
+          STAMINA_FALL_TERMINAL_VEL,
+          vy + STAMINA_FALL_GRAVITY * safeDt,
+        );
       } else {
         const damp = Math.max(0, 1 - FLIGHT_AIR_DRAG * safeDt);
         vx *= damp;
@@ -729,22 +810,22 @@ export class PlayerController {
         previousStamina + staminaRatePerSec * safeDt,
         this.hero.maxStamina,
       );
-      if (
-        nextStamina <= STAMINA_MIN ||
-        (isThrusting && nextStamina <= STAMINA_SPUTTER_LOCK_EPSILON)
-      ) {
+
+      if (staminaRatePerSec < 0 && nextStamina <= STAMINA_SPUTTER_LOCK_EPSILON) {
+        nextStamina = STAMINA_MIN;
+        nextLocked = true;
+        if (!previousLocked && vy < 0) {
+          vy *= STAMINA_STALL_UPWARD_DAMP;
+        }
+      } else if (nextStamina <= STAMINA_MIN) {
         nextStamina = STAMINA_MIN;
         nextLocked = true;
       } else if (nextLocked && nextStamina >= STAMINA_UNLOCK_THRESHOLD) {
         nextLocked = false;
       }
-
-      if (!previousLocked && nextLocked && !wasGrounded && vy < 0) {
-        vy *= STAMINA_STALL_UPWARD_DAMP;
-      }
     }
 
-    const collision = this.collisionSolver.resolveMovement({
+    const colRes = this.collisionSolver.resolveMovement({
       x,
       y,
       vx,
@@ -754,20 +835,26 @@ export class PlayerController {
       halfHeight: HERO_HITBOX_HALF_HEIGHT,
       wasGrounded,
       groundedPlatformId: this.hero.getGroundedPlatformId(),
-      skipGroundSnap: takingOffFromGround || jumpPre.suppressGroundSnap || vy < 0,
+      skipGroundSnap: jumpPre.suppressGroundSnap || takingOffFromGround,
       dropThroughActive: this.hero.getDropThroughTimerSec() > 0,
       dropThroughPlatformId: this.hero.getDropThroughPlatformId(),
       staticColliders,
       tileProvider: this.tileCollisionProvider,
       worldBounds: this.worldBounds,
     });
-    this.lastCollisionResult = collision;
+    this.lastCollisionResult = colRes;
+
+    x = colRes.x;
+    y = colRes.y;
+    vx = colRes.vx;
+    vy = colRes.vy;
+    let grounded = colRes.grounded;
 
     const jumpPost = this.groundJumpTracker.postStep({
       wasGrounded,
-      groundedNow: collision.grounded,
-      groundPad: collision.groundPad,
-      hitCeiling: collision.hitCeiling,
+      groundedNow: colRes.grounded,
+      groundPad: colRes.groundPad,
+      hitCeiling: colRes.hitCeiling,
       didJumpBeforeCollision: jumpPre.didJump,
       didDropThroughBeforeCollision: jumpPre.didDropThrough,
       tookOffWithThruster: takingOffFromGround,
@@ -777,157 +864,144 @@ export class PlayerController {
       consumeExternalJumpBuffer: input.consumeJumpBuffer,
     });
 
-    x = collision.x;
-    y = collision.y;
-    vx = collision.vx;
-    vy = collision.vy;
-    let groundedNow = collision.grounded;
-
     if (jumpPost.didDropThroughOnLanding) {
       this.hero.triggerDropThrough(jumpPost.dropThroughPadId);
-      groundedNow = false;
     }
     if (jumpPost.vyOverride !== null) {
       vy = jumpPost.vyOverride;
     }
     if (jumpPost.groundedOverride !== null) {
-      groundedNow = jumpPost.groundedOverride;
+      grounded = jumpPost.groundedOverride;
     }
 
-    const wallBounce =
-      previousState !== 'ScriptedCutscene' && previousState !== 'Possessing'
-        ? evaluateElasticWallBounce({
-            wasGrounded,
-            groundedNow,
-            hitWallLeft: collision.hitWallLeft,
-            hitWallRight: collision.hitWallRight,
-            preImpactVx: collision.preImpactVx,
-            preImpactVy: collision.preImpactVy,
-            heroX: x,
-            heroY: y,
-            halfWidth: HERO_HITBOX_HALF_WIDTH,
-          })
-        : {
-            bounced: false,
-            vx: null,
-            bounceDirection: 0 as const,
-            impactSpeed: 0,
-            normalImpactSpeed: 0,
-            hitStopFrames: 0,
-            contactX: x,
-            contactY: y,
-          };
+    const didJump = jumpPre.didJump;
+    const didCoyoteJump = jumpPre.didCoyoteJump;
+    const didBufferedJump = jumpPost.didBufferedJumpOnLanding;
+    const didDropThrough =
+      jumpPre.didDropThrough || jumpPost.didDropThroughOnLanding;
+    const didEarlyReleaseCut = jumpPre.didEarlyReleaseCut;
+
+    const wallBounce = evaluateElasticWallBounce({
+      wasGrounded,
+      groundedNow: grounded,
+      hitWallLeft: colRes.hitWallLeft,
+      hitWallRight: colRes.hitWallRight,
+      preImpactVx: colRes.preImpactVx,
+      preImpactVy: colRes.preImpactVy,
+      heroX: x,
+      heroY: y,
+      halfWidth: HERO_HITBOX_HALF_WIDTH,
+    });
+
+    let didWallBounce = false;
+    let wallBounceDirection: WallContactSide = 0;
+    let wallBounceContactX = x;
+    let wallBounceContactY = y;
+    let hitStopFrames = 0;
 
     if (wallBounce.bounced && wallBounce.vx !== null) {
       vx = wallBounce.vx;
+      didWallBounce = true;
+      wallBounceDirection = wallBounce.bounceDirection;
+      wallBounceContactX = wallBounce.contactX;
+      wallBounceContactY = wallBounce.contactY;
+      hitStopFrames = wallBounce.hitStopFrames;
+      if (hitStopFrames > 0) {
+        this.hitStopFramesRemaining = Math.max(
+          this.hitStopFramesRemaining,
+          hitStopFrames,
+        );
+      }
       this.groundJumpTracker.cancelJumpArc();
       this.hero.triggerWallBounceSquash();
-      if (safeDt > 0) {
-        this.hitStopFramesRemaining = wallBounce.hitStopFrames;
-      }
     }
 
-    const nearbyWallColliders = this.collectNearbyWallColliders(x, y, staticColliders);
-    const wallProbe =
-      !groundedNow &&
-      !wallBounce.bounced &&
-      previousState !== 'ScriptedCutscene' &&
-      previousState !== 'Possessing'
-        ? probeAdjacentWallContact(
-            x,
-            y,
-            HERO_HITBOX_HALF_WIDTH,
-            HERO_HITBOX_HALF_HEIGHT,
-            nearbyWallColliders,
-          )
-        : { side: 0 as const, wallRect: null };
-
-    const thrustingAwayOrUp =
-      isThrusting &&
-      (dirY < FLIGHT_UPWARD_GRAVITY_CUTOFF ||
-        (wallProbe.side !== 0 && dirX * wallProbe.side < -0.25));
-
-    const isWallSliding =
-      !groundedNow &&
-      !wallBounce.bounced &&
-      wallProbe.side !== 0 &&
-      vy > 0 &&
-      !thrustingAwayOrUp &&
-      !isFullAirBrake;
-
-    if (isWallSliding) {
-      vy = clampWallSlideDownwardSpeed(vy);
-      this.groundJumpTracker.cancelJumpArc();
-    }
-
-    const clamped = this.applyBoundsClamp(x, y, vx, vy);
-    x = clamped.x;
-    y = clamped.y;
-    vx = clamped.vx;
-    vy = clamped.vy;
-
-    const facingInput =
-      wallBounce.bounced
-        ? wallBounce.bounceDirection
-        : inStaminaFall || jumpPost.jumpArcActive || (wasGrounded && !takingOffFromGround)
-          ? steerX
-          : dirX;
-    if (facingInput > 0.05) {
-      this.hero.setFacing(1);
-    } else if (facingInput < -0.05) {
-      this.hero.setFacing(-1);
-    }
-
-    let nextState: PlayerMovementState = previousState;
-    if (previousState !== 'ScriptedCutscene' && previousState !== 'Possessing') {
-      if (groundedNow) {
-        nextState =
-          Math.abs(vx) > GROUND_WALK_STATE_THRESHOLD
-            ? 'GroundWalk'
-            : 'GroundIdle';
-      } else if (isWallSliding) {
-        nextState = 'WallSlide';
-      } else if (isFullAirBrake) {
-        nextState = 'AirBrake';
-      } else if (jumpPost.jumpArcActive) {
-        nextState = 'GroundJump';
-      } else if (nextLocked) {
-        nextState = 'StaminaFall';
-      } else if (isBoosting) {
-        nextState = 'AirborneBoost';
-      } else if (isThrusting) {
-        nextState = 'AirborneThrust';
-      } else {
-        nextState = 'AirborneDrift';
+    let isWallSliding = false;
+    let wallContactSide: WallContactSide = 0;
+    if (!grounded && !didWallBounce && vy > 0 && !isThrusting && !isFullAirBrake) {
+      const probeColliders = this.getCombinedWallProbeColliders(
+        staticColliders,
+        x,
+        y,
+      );
+      const probe = probeAdjacentWallContact(
+        x,
+        y,
+        HERO_HITBOX_HALF_WIDTH,
+        HERO_HITBOX_HALF_HEIGHT,
+        probeColliders,
+      );
+      const side: WallContactSide = colRes.hitWallLeft
+        ? -1
+        : colRes.hitWallRight
+          ? 1
+          : probe.side;
+      if (side !== 0) {
+        isWallSliding = true;
+        wallContactSide = side;
+        vy = clampWallSlideDownwardSpeed(vy);
       }
     }
 
     this.hero.setPosition(x, y);
     this.hero.setVelocity(vx, vy);
-    this.hero.setGrounded(groundedNow);
+    const clampedEdge = this.clampHeroToWorldBounds();
+    x = this.hero.x;
+    y = this.hero.y;
+    vx = this.hero.vx;
+    vy = this.hero.vy;
+
+    this.hero.setStamina(nextStamina, !nextLocked);
+    this.hero.setStaminaLocked(nextLocked);
+    this.hero.setGrounded(grounded);
     this.hero.setGroundedPlatformId(
-      groundedNow ? (collision.groundPad?.id ?? null) : null,
+      grounded ? (colRes.groundPad?.id ?? null) : null,
     );
-    this.hero.setWallContactSide(isWallSliding ? wallProbe.side : 0);
-    this.hero.stamina = nextStamina;
-    this.hero.isStaminaLocked = nextLocked;
-    this.hero.setMovementState(nextState);
+    this.hero.setWallContactSide(wallContactSide);
     this.hero.setThrustDirection(
-      isThrusting ? dirX : 0,
-      isThrusting ? dirY : 0,
+      isThrusting && !nextLocked ? dirX : 0,
+      isThrusting && !nextLocked ? dirY : 0,
     );
 
-    const didAnyJump = jumpPre.didJump || jumpPost.didBufferedJumpOnLanding;
-    if (didAnyJump) {
-      this.hero.triggerJumpStretch();
-    } else if (
-      collision.landed &&
-      !wasGrounded &&
-      groundedNow &&
-      !jumpPost.didDropThroughOnLanding
-    ) {
-      this.hero.triggerLandingSquash();
+    if (isThrusting && !nextLocked && Math.abs(dirX) > 0.1) {
+      this.hero.setFacing(dirX < 0 ? -1 : 1);
+    } else if (Math.abs(steerX) > 0.1) {
+      this.hero.setFacing(steerX < 0 ? -1 : 1);
+    } else if (Math.abs(vx) > 8) {
+      this.hero.setFacing(vx < 0 ? -1 : 1);
     }
+
+    let nextState: PlayerMovementState;
+    if (previousState === 'ScriptedCutscene') {
+      nextState = 'ScriptedCutscene';
+    } else if (grounded) {
+      nextState =
+        Math.abs(vx) > GROUND_WALK_STATE_THRESHOLD ? 'GroundWalk' : 'GroundIdle';
+    } else if (isWallSliding) {
+      nextState = 'WallSlide';
+    } else if (jumpPost.jumpArcActive && !isThrusting && !isFullAirBrake) {
+      nextState = 'GroundJump';
+    } else if (nextLocked) {
+      nextState = 'StaminaFall';
+    } else if (isFullAirBrake) {
+      nextState = 'AirBrake';
+    } else if (isBoosting) {
+      nextState = 'AirborneBoost';
+    } else if (isThrusting) {
+      nextState = 'AirborneThrust';
+    } else {
+      nextState = 'AirborneDrift';
+    }
+
+    this.hero.setMovementState(nextState);
+
+    const landed =
+      grounded &&
+      !wasGrounded &&
+      !didJump &&
+      !didBufferedJump &&
+      !didDropThrough;
+    const isStaminaLow = nextStamina < STAMINA_LOW_WARNING_THRESHOLD;
 
     if (nextState !== previousState) {
       this.eventBus?.emit('player:stateChanged', {
@@ -936,8 +1010,7 @@ export class PlayerController {
       });
     }
 
-    const isLowNow = nextStamina < STAMINA_LOW_WARNING_THRESHOLD;
-    if ((!previousLow && isLowNow) || (!previousLocked && nextLocked)) {
+    if ((!previousLow && isStaminaLow) || (!previousLocked && nextLocked)) {
       this.eventBus?.emit('player:staminaLow', {
         stamina: nextStamina,
         maxStamina: this.hero.maxStamina,
@@ -952,23 +1025,25 @@ export class PlayerController {
     if (previousLocked && !nextLocked) {
       this.eventBus?.emit('audio:sfxRequested', {
         sfxId: 'thruster_unlock',
+        volume: 0.45,
+      });
+    }
+
+    if (didJump || didBufferedJump) {
+      this.eventBus?.emit('audio:sfxRequested', {
+        sfxId: 'jump',
         volume: 0.5,
       });
     }
 
-    if (didAnyJump) {
-      this.eventBus?.emit('audio:sfxRequested', {
-        sfxId: 'jump',
-        volume: 0.55,
-      });
-    } else if (collision.landed && !jumpPost.didDropThroughOnLanding) {
+    if (landed) {
       this.eventBus?.emit('audio:sfxRequested', {
         sfxId: 'land',
         volume: 0.45,
       });
     }
 
-    if (wallBounce.bounced) {
+    if (didWallBounce) {
       this.eventBus?.emit('audio:sfxRequested', {
         sfxId: 'wall_bounce',
         volume: 0.55,
@@ -985,40 +1060,38 @@ export class PlayerController {
       maxStamina: this.hero.maxStamina,
       staminaDelta: nextStamina - previousStamina,
       staminaRatePerSec,
-      isStaminaLow: isLowNow,
+      isStaminaLow,
       isStaminaLocked: nextLocked,
       isStaminaFall: nextState === 'StaminaFall',
-      grounded: groundedNow,
-      landed: collision.landed && !jumpPost.didDropThroughOnLanding,
-      hitFloor: collision.hitFloor,
-      hitCeiling: collision.hitCeiling,
-      hitWallLeft: collision.hitWallLeft,
-      hitWallRight: collision.hitWallRight,
-      cornerNudgedX: collision.cornerNudgedX,
-      cornerNudgedY: collision.cornerNudgedY,
+      grounded,
+      landed,
+      hitFloor: colRes.hitFloor,
+      hitCeiling: colRes.hitCeiling,
+      hitWallLeft: colRes.hitWallLeft,
+      hitWallRight: colRes.hitWallRight,
+      cornerNudgedX: colRes.cornerNudgedX,
+      cornerNudgedY: colRes.cornerNudgedY,
       state: nextState,
       previousState,
       isThrusting,
       isBoosting,
-      isAirBraking: nextState === 'AirBrake',
+      isAirBraking: isFullAirBrake,
       isWallSliding,
-      wallContactSide: isWallSliding ? wallProbe.side : 0,
-      didWallBounce: wallBounce.bounced,
-      wallBounceDirection: wallBounce.bounceDirection,
-      wallBounceContactX: wallBounce.contactX,
-      wallBounceContactY: wallBounce.contactY,
-      hitStopFrames: wallBounce.bounced ? wallBounce.hitStopFrames : 0,
+      wallContactSide,
+      didWallBounce,
+      wallBounceDirection,
+      wallBounceContactX,
+      wallBounceContactY,
+      hitStopFrames,
       hitStopActive: false,
-      clampedEdge: clamped.clampedEdge,
-      didJump: jumpPre.didJump,
-      didCoyoteJump: jumpPre.didCoyoteJump,
-      didBufferedJump: jumpPost.didBufferedJumpOnLanding,
-      didDropThrough:
-        jumpPre.didDropThrough || jumpPost.didDropThroughOnLanding,
-      didEarlyReleaseCut: jumpPre.didEarlyReleaseCut,
+      clampedEdge,
+      didJump,
+      didCoyoteJump,
+      didBufferedJump,
+      didDropThrough,
+      didEarlyReleaseCut,
       isJumping: nextState === 'GroundJump',
     };
-
     this.lastStepResult = result;
     return {
       ...result,
@@ -1026,212 +1099,190 @@ export class PlayerController {
     };
   }
 
-  public getSnapshot(): QaPlayerSnapshot {
-    return this.hero.getQaSnapshot();
-  }
-
   private getCombinedStaticColliders(): CollisionRect[] {
     this.mergedColliders.length = 0;
     const pads = this.hero.getSolidPads();
     for (let i = 0; i < pads.length; i += 1) {
-      this.mergedColliders.push(pads[i]);
+      if (isValidCollisionRect(pads[i])) {
+        this.mergedColliders.push(pads[i]);
+      }
     }
     for (let i = 0; i < this.extraColliders.length; i += 1) {
-      this.mergedColliders.push(this.extraColliders[i]);
+      if (isValidCollisionRect(this.extraColliders[i])) {
+        this.mergedColliders.push(this.extraColliders[i]);
+      }
     }
     return this.mergedColliders;
   }
 
-  private collectNearbyWallColliders(
+  private getCombinedWallProbeColliders(
+    staticColliders: readonly CollisionRect[],
     x: number,
     y: number,
-    staticColliders: readonly CollisionRect[],
-  ): readonly CollisionRect[] {
-    if (!this.tileCollisionProvider) {
-      return staticColliders;
-    }
+  ): CollisionRect[] {
     this.wallProbeColliders.length = 0;
     for (let i = 0; i < staticColliders.length; i += 1) {
       this.wallProbeColliders.push(staticColliders[i]);
     }
-    const margin = 16;
-    this.tileCollisionProvider.querySolidRects(
-      x - HERO_HITBOX_HALF_WIDTH - margin,
-      y - HERO_HITBOX_HALF_HEIGHT - margin,
-      x + HERO_HITBOX_HALF_WIDTH + margin,
-      y + HERO_HITBOX_HALF_HEIGHT + margin,
-      this.wallProbeColliders,
-    );
+    if (this.tileCollisionProvider) {
+      const margin = 8;
+      this.tileCollisionProvider.querySolidRects(
+        x - HERO_HITBOX_HALF_WIDTH - margin,
+        y - HERO_HITBOX_HALF_HEIGHT - margin,
+        x + HERO_HITBOX_HALF_WIDTH + margin,
+        y + HERO_HITBOX_HALF_HEIGHT + margin,
+        this.wallProbeColliders,
+      );
+    }
     return this.wallProbeColliders;
   }
 
   private resolveCurrentGroundPad(
     colliders: readonly CollisionRect[],
   ): CollisionRect | null {
+    const x = sanitizeFinite(this.hero.x, 0);
+    const y = sanitizeFinite(this.hero.y, 0);
+    const bottom = y + HERO_HITBOX_HALF_HEIGHT;
+    const left = x - HERO_HITBOX_HALF_WIDTH;
+    const right = x + HERO_HITBOX_HALF_WIDTH;
+    const dropActive = this.hero.getDropThroughTimerSec() > 0;
+    const dropId = this.hero.getDropThroughPlatformId();
     const groundedId = this.hero.getGroundedPlatformId();
+
     if (groundedId) {
       for (let i = 0; i < colliders.length; i += 1) {
-        if (colliders[i].id === groundedId) {
-          return colliders[i];
+        const rect = colliders[i];
+        if (rect.id !== groundedId) {
+          continue;
+        }
+        if (dropActive && rect.isOneWay && (!dropId || dropId === rect.id)) {
+          continue;
+        }
+        if (
+          right > rect.x + COLLISION_SEAM_EPSILON &&
+          left < rect.x + rect.width - COLLISION_SEAM_EPSILON
+        ) {
+          const surfaceY = isSlopeRect(rect)
+            ? getSlopeSurfaceY(rect, x)
+            : rect.y;
+          if (Math.abs(surfaceY - bottom) <= 6) {
+            return rect;
+          }
         }
       }
     }
-    const left = this.hero.x - HERO_HITBOX_HALF_WIDTH;
-    const right = this.hero.x + HERO_HITBOX_HALF_WIDTH;
-    const bottom = this.hero.y + HERO_HITBOX_HALF_HEIGHT;
-    let best: CollisionRect | null = null;
-    let bestGap = Number.POSITIVE_INFINITY;
+
+    let bestRect: CollisionRect | null = null;
+    let bestDist = Number.POSITIVE_INFINITY;
     for (let i = 0; i < colliders.length; i += 1) {
       const rect = colliders[i];
+      if (dropActive && rect.isOneWay && (!dropId || dropId === rect.id)) {
+        continue;
+      }
       if (
         right <= rect.x + COLLISION_SEAM_EPSILON ||
         left >= rect.x + rect.width - COLLISION_SEAM_EPSILON
       ) {
         continue;
       }
-      const gap = rect.y - bottom;
-      if (gap >= -1 && gap <= 2 + COLLISION_SEAM_EPSILON && gap < bestGap) {
-        bestGap = gap;
-        best = rect;
+      const surfaceY = isSlopeRect(rect) ? getSlopeSurfaceY(rect, x) : rect.y;
+      const dist = Math.abs(surfaceY - bottom);
+      if (dist <= 4 && dist < bestDist) {
+        bestDist = dist;
+        bestRect = rect;
       }
     }
-    return best ?? this.hero.findPadDirectlyBelow(2);
+    return bestRect;
   }
 
   private stepGroundHorizontalVelocity(
     vx: number,
     steerX: number,
     dt: number,
+    slopeDir: -1 | 0 | 1 = 0,
   ): number {
+    const cleanVx = sanitizeFinite(vx, 0);
+    const cleanSteer = clampUnitAxis(steerX);
     if (dt <= 0) {
-      return vx;
-    }
-    if (Math.abs(steerX) <= FLIGHT_MICRO_DRIFT_EPSILON) {
-      const decel = GROUND_STOP_DECEL * dt;
-      if (Math.abs(vx) <= decel) {
-        return 0;
-      }
-      return vx - Math.sign(vx) * decel;
+      return cleanVx;
     }
 
-    const slopeDir =
-      this.lastCollisionResult?.onSlope ? this.lastCollisionResult.slopeDir : 0;
+    if (Math.abs(cleanSteer) <= VECTOR_ZERO_EPSILON) {
+      const decelStep = GROUND_STOP_DECEL * dt;
+      if (Math.abs(cleanVx) <= decelStep) {
+        return 0;
+      }
+      return cleanVx - Math.sign(cleanVx) * decelStep;
+    }
+
     let slopeScale = 1;
     if (slopeDir !== 0) {
       slopeScale =
-        Math.sign(steerX) === slopeDir
+        Math.sign(cleanSteer) === slopeDir
           ? GROUND_SLOPE_UPHILL_SCALE
           : GROUND_SLOPE_DOWNHILL_SCALE;
     }
-    const targetVx = steerX * GROUND_WALK_SPEED * slopeScale;
 
-    if (vx !== 0 && Math.sign(vx) !== Math.sign(targetVx)) {
-      const reverseStep = (GROUND_WALK_ACCEL + GROUND_STOP_DECEL) * dt;
-      const delta = targetVx - vx;
-      if (Math.abs(delta) <= reverseStep) {
-        return targetVx;
-      }
-      return vx + Math.sign(delta) * reverseStep;
-    }
-
-    if (Math.abs(vx) <= Math.abs(targetVx)) {
-      const accelStep = GROUND_WALK_ACCEL * dt;
-      const delta = targetVx - vx;
-      if (Math.abs(delta) <= accelStep) {
-        return targetVx;
-      }
-      return vx + Math.sign(delta) * accelStep;
-    }
-
-    const bleedStep = GROUND_STOP_DECEL * dt;
-    if (Math.abs(vx - targetVx) <= bleedStep) {
+    const targetVx = cleanSteer * GROUND_WALK_SPEED * slopeScale;
+    const isReversing = cleanVx !== 0 && Math.sign(cleanVx) !== Math.sign(targetVx);
+    const accelRate = isReversing
+      ? GROUND_WALK_ACCEL + GROUND_STOP_DECEL
+      : GROUND_WALK_ACCEL;
+    const step = accelRate * dt;
+    const delta = targetVx - cleanVx;
+    if (Math.abs(delta) <= step) {
       return targetVx;
     }
-    return vx - Math.sign(vx - targetVx) * bleedStep;
+    return cleanVx + Math.sign(delta) * step;
   }
 
-  private applyBoundsClamp(
-    x: number,
-    y: number,
-    vx: number,
-    vy: number,
-  ): {
-    x: number;
-    y: number;
-    vx: number;
-    vy: number;
-    clampedEdge: PlayerClampedEdge;
-  } {
+  private clampHeroToWorldBounds(): PlayerClampedEdge {
     const minX = this.worldBounds.minX + HERO_HITBOX_HALF_WIDTH;
     const maxX = Math.max(minX, this.worldBounds.maxX - HERO_HITBOX_HALF_WIDTH);
     const minY = this.worldBounds.minY + HERO_HITBOX_HALF_HEIGHT;
     const maxY = Math.max(minY, this.worldBounds.maxY - HERO_HITBOX_HALF_HEIGHT);
 
-    let nextX = sanitizeFinite(x, minX);
-    let nextY = sanitizeFinite(y, minY);
-    let nextVx = sanitizeFinite(vx, 0);
-    let nextVy = sanitizeFinite(vy, 0);
-    const clampedEdge: PlayerClampedEdge = {
-      left: false,
-      right: false,
-      top: false,
-      bottom: false,
-    };
+    let left = false;
+    let right = false;
+    let top = false;
+    let bottom = false;
 
-    if (nextX <= minX) {
-      if (nextX < minX) {
-        clampedEdge.left = true;
+    let x = sanitizeFinite(this.hero.x, minX);
+    let y = sanitizeFinite(this.hero.y, minY);
+    let vx = sanitizeFinite(this.hero.vx, 0);
+    let vy = sanitizeFinite(this.hero.vy, 0);
+
+    if (x < minX) {
+      x = minX;
+      if (vx < 0) {
+        vx = 0;
       }
-      nextX = minX;
-      if (nextVx < 0) {
-        nextVx = 0;
+      left = true;
+    } else if (x > maxX) {
+      x = maxX;
+      if (vx > 0) {
+        vx = 0;
       }
-    } else if (nextX >= maxX) {
-      if (nextX > maxX) {
-        clampedEdge.right = true;
-      }
-      nextX = maxX;
-      if (nextVx > 0) {
-        nextVx = 0;
-      }
+      right = true;
     }
 
-    if (nextY <= minY) {
-      if (nextY < minY) {
-        clampedEdge.top = true;
+    if (y < minY) {
+      y = minY;
+      if (vy < 0) {
+        vy = 0;
       }
-      nextY = minY;
-      if (nextVy < 0) {
-        nextVy = 0;
+      top = true;
+    } else if (y > maxY) {
+      y = maxY;
+      if (vy > 0) {
+        vy = 0;
       }
-    } else if (nextY >= maxY) {
-      if (nextY > maxY) {
-        clampedEdge.bottom = true;
-      }
-      nextY = maxY;
-      if (nextVy > 0) {
-        nextVy = 0;
-      }
+      bottom = true;
     }
 
-    return {
-      x: nextX,
-      y: nextY,
-      vx: nextVx,
-      vy: nextVy,
-      clampedEdge,
-    };
-  }
-
-  private clampHeroToWorldBounds(): void {
-    const clamped = this.applyBoundsClamp(
-      this.hero.x,
-      this.hero.y,
-      this.hero.vx,
-      this.hero.vy,
-    );
-    this.hero.setPosition(clamped.x, clamped.y);
-    this.hero.setVelocity(clamped.vx, clamped.vy);
+    this.hero.setPosition(x, y);
+    this.hero.setVelocity(vx, vy);
+    return { left, right, top, bottom };
   }
 }
 
