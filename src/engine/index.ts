@@ -124,15 +124,20 @@ export type {
   QaWorldBounds,
 } from './core/QaBridge';
 export {
+  HERO_DEFAULT_IFRAMES_SEC,
   HERO_DEFAULT_MAX_HP,
   HERO_DEFAULT_MAX_REPAIR_CHARGES,
   HERO_DEFAULT_MAX_STAMINA,
+  HERO_DESTROYED_VESSEL_SHOCK_DAMAGE,
+  HERO_DESTROYED_VESSEL_STAMINA_FRACTION,
   HERO_DROP_THROUGH_DURATION_SEC,
   HERO_HITBOX_HALF_HEIGHT,
   HERO_HITBOX_HALF_WIDTH,
   HERO_HITBOX_HEIGHT,
   HERO_HITBOX_WIDTH,
   HERO_LOW_STAMINA_THRESHOLD,
+  HERO_POSSESSION_EJECT_VY,
+  HERO_POST_POSSESSION_IFRAMES_SEC,
   HERO_SPAWN_CLEARANCE_PX,
   HERO_SPRITE_OFFSET_Y,
   HERO_SQUASH_RECOVER_SEC,
@@ -151,12 +156,40 @@ export {
   resolveSpawnAbovePad,
 } from './entities/HeroEntity';
 export type {
+  HeroDamageOptions,
+  HeroDamageResult,
   HeroEntityOptions,
   HeroEntitySnapshot,
   HeroHitboxBounds,
   HeroRenderState,
   SolidGroundPad,
 } from './entities/HeroEntity';
+export {
+  ENEMY_AIR_ACCEL,
+  ENEMY_AIR_DRAG,
+  ENEMY_GROUND_ACCEL,
+  ENEMY_GROUND_GRAVITY,
+  ENEMY_GROUND_TERMINAL_VEL,
+  POSSESSABLE_ARCHETYPES,
+  POSSESSABLE_ARCHETYPE_SPECS,
+  POSSESSION_IMMUNITY_SEC,
+  PossessableEnemy,
+  SHIELD_SPHERE_GUARD_ARC_DEG,
+  SHIELD_SPHERE_GUARD_HALF_COS,
+  SHIELD_SPHERE_RECOVERY_WINDOW_SEC,
+  createLowCrownTrainingEnemies,
+  createPossessableEnemy,
+  getPossessableArchetypeSpec,
+} from './entities/PossessableEnemy';
+export type {
+  EnemyMovementMode,
+  HatEligibilityResult,
+  PossessableArchetypeSpec,
+  PossessableEnemyDefinition,
+  PossessableEnemySnapshot,
+  PossessedMoveInput,
+  VesselDamageResult,
+} from './entities/PossessableEnemy';
 export {
   HAT_CATCH_RADIUS,
   HAT_HITBOX_RADIUS,
@@ -232,6 +265,26 @@ export type {
   MovementJuiceSnapshot,
   MovementJuiceStepResult,
 } from './mechanics/MovementJuice';
+export {
+  POSSESSION_CAMERA_HANDOFF_SEC,
+  POSSESSION_DESTROYED_SHOCK_DAMAGE,
+  POSSESSION_DESTROYED_STAMINA_FRACTION,
+  POSSESSION_DURATION_SEC,
+  POSSESSION_EJECT_VX_INHERIT,
+  POSSESSION_EJECT_VY,
+  POSSESSION_POST_IFRAMES_SEC,
+  PossessionFramework,
+  createPossessionFramework,
+  readPossessionInputFromManager,
+} from './mechanics/PossessionFramework';
+export type {
+  PossessionAbilityEvent,
+  PossessionExitReason,
+  PossessionFrameworkOptions,
+  PossessionSnapshot,
+  PossessionStepInput,
+  PossessionStepResult,
+} from './mechanics/PossessionFramework';
 export * from './mechanics/RemoteInteractables';
 export {
   AIR_BRAKE_DAMPING,
@@ -414,7 +467,7 @@ export type {
   ParallaxPaletteConfig,
   ParallaxRendererOptions,
 } from './render/ParallaxRenderer';
-export {
+export { 
   HERO_AIR_BRAKE_MIST_INTERVAL_SEC,
   HERO_FOOTSTEP_DUST_INTERVAL_SEC,
   HERO_JUMP_TAKEOFF_DUST_COUNT,
