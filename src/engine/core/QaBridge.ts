@@ -2,6 +2,7 @@ import type {
   ActiveMode,
   HatState,
   PlayerMovementState,
+  PossessableArchetype,
   RegionId,
 } from '../../data/schemas';
 import { VIRTUAL_HEIGHT, VIRTUAL_WIDTH } from '../../ui/theme';
@@ -56,6 +57,35 @@ export interface QaRemoteInteractableSnapshot {
   inRange: boolean;
 }
 
+export interface QaPossessableEnemySnapshot {
+  id: string;
+  archetype: PossessableArchetype;
+  x: number;
+  y: number;
+  hp: number;
+  maxHp: number;
+  possessable: boolean;
+  possessed: boolean;
+  defeated: boolean;
+  possessionImmunitySec: number;
+  abilityCooldownRemainingSec: number;
+  abilityActiveRemainingSec: number;
+}
+
+export interface QaPossessionSnapshot {
+  active: boolean;
+  enemyId: string | null;
+  archetype: PossessableArchetype | null;
+  abilityName: string | null;
+  remainingSec: number;
+  durationSec: number;
+  vesselHp: number;
+  vesselMaxHp: number;
+  abilityCooldownRemainingSec: number;
+  lastEndReason: 'manual' | 'expired' | 'destroyed' | null;
+  enemies: readonly QaPossessableEnemySnapshot[];
+}
+
 export interface QaSnapshot {
   fps: number;
   tickCount: number;
@@ -71,6 +101,7 @@ export interface QaSnapshot {
   hat?: QaHatSnapshot;
   worldBounds?: QaWorldBounds;
   remoteInteractables?: readonly QaRemoteInteractableSnapshot[];
+  possession?: QaPossessionSnapshot;
 }
 
 export interface QaSnapshotSource {
@@ -87,6 +118,7 @@ export interface QaSnapshotSource {
   getHat?: () => QaHatSnapshot | undefined;
   getWorldBounds?: () => QaWorldBounds | undefined;
   getRemoteInteractables?: () => readonly QaRemoteInteractableSnapshot[] | undefined;
+  getPossession?: () => QaPossessionSnapshot | undefined;
   setStaminaForTest?: (value: number) => number | void;
 }
 
@@ -213,6 +245,53 @@ function cloneRemoteInteractables(
   );
 }
 
+function clonePossessionSnapshot(
+  possession: QaPossessionSnapshot | undefined,
+): QaPossessionSnapshot | undefined {
+  if (!possession) {
+    return undefined;
+  }
+  return Object.freeze({
+    active: Boolean(possession.active),
+    enemyId: possession.enemyId ?? null,
+    archetype: possession.archetype ?? null,
+    abilityName: possession.abilityName ?? null,
+    remainingSec: Math.max(0, sanitizeFinite(possession.remainingSec)),
+    durationSec: Math.max(0.1, sanitizeFinite(possession.durationSec, 10)),
+    vesselHp: Math.max(0, sanitizeFinite(possession.vesselHp)),
+    vesselMaxHp: Math.max(0, sanitizeFinite(possession.vesselMaxHp)),
+    abilityCooldownRemainingSec: Math.max(
+      0,
+      sanitizeFinite(possession.abilityCooldownRemainingSec),
+    ),
+    lastEndReason: possession.lastEndReason ?? null,
+    enemies: Object.freeze(
+      (possession.enemies ?? []).map((enemy) =>
+        Object.freeze({
+          id: enemy.id,
+          archetype: enemy.archetype,
+          x: sanitizeFinite(enemy.x),
+          y: sanitizeFinite(enemy.y),
+          hp: Math.max(0, sanitizeFinite(enemy.hp)),
+          maxHp: Math.max(0, sanitizeFinite(enemy.maxHp)),
+          possessable: Boolean(enemy.possessable),
+          possessed: Boolean(enemy.possessed),
+          defeated: Boolean(enemy.defeated),
+          possessionImmunitySec: Math.max(0, sanitizeFinite(enemy.possessionImmunitySec)),
+          abilityCooldownRemainingSec: Math.max(
+            0,
+            sanitizeFinite(enemy.abilityCooldownRemainingSec),
+          ),
+          abilityActiveRemainingSec: Math.max(
+            0,
+            sanitizeFinite(enemy.abilityActiveRemainingSec),
+          ),
+        }),
+      ),
+    ),
+  });
+}
+
 export class QaBridge {
   private source: QaSnapshotSource | null = null;
   private readonly api: DwQaApi;
@@ -257,6 +336,7 @@ export class QaBridge {
     const remoteInteractables = cloneRemoteInteractables(
       src?.getRemoteInteractables?.(),
     );
+    const possession = clonePossessionSnapshot(src?.getPossession?.());
 
     const snapshot: QaSnapshot = {
       fps: sanitizeFinite(src?.getFps() ?? 0),
@@ -284,6 +364,9 @@ export class QaBridge {
     }
     if (remoteInteractables !== undefined) {
       snapshot.remoteInteractables = remoteInteractables;
+    }
+    if (possession !== undefined) {
+      snapshot.possession = possession;
     }
 
     return Object.freeze(snapshot);
