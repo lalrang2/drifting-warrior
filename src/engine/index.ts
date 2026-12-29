@@ -118,6 +118,8 @@ export type {
   QaCameraSnapshot,
   QaHatSnapshot,
   QaPlayerSnapshot,
+  QaPossessableEnemySnapshot,
+  QaPossessionSnapshot,
   QaRemoteInteractableSnapshot,
   QaSnapshot,
   QaSnapshotSource,
@@ -265,6 +267,7 @@ export type {
   MovementJuiceSnapshot,
   MovementJuiceStepResult,
 } from './mechanics/MovementJuice';
+export * from './mechanics/PossessionAbilities';
 export {
   POSSESSION_CAMERA_HANDOFF_SEC,
   POSSESSION_DESTROYED_SHOCK_DAMAGE,
@@ -418,7 +421,7 @@ export type {
   HatVisualEffectsSnapshot,
   HatVisualRenderContext,
 } from './render/HatVisualEffects';
-export {
+export { 
   HERO_BODY_HEIGHT,
   HERO_BODY_WIDTH,
   HERO_HAT_HEIGHT,

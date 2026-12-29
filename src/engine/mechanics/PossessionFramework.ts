@@ -4,6 +4,7 @@ import { engineEventBus } from '../core/EventBus';
 import type { EventBus } from '../core/EventBus';
 import { FIXED_TIMESTEP_SEC, MAX_FRAME_DELTA_SEC } from '../core/GameLoop';
 import type { InputManager } from '../core/InputManager';
+import type { QaPossessionSnapshot } from '../core/QaBridge';
 import {
   HERO_DESTROYED_VESSEL_SHOCK_DAMAGE,
   HERO_DESTROYED_VESSEL_STAMINA_FRACTION,
@@ -24,6 +25,13 @@ import type {
   HatTargetEvaluation,
   HatTargetEvaluator,
 } from './HatPossession';
+import { PossessionAbilityWorldSystem } from './PossessionAbilities';
+import type {
+  CrackedStoneDefinition,
+  GateInteractionOutcome,
+  LaserGateDefinition,
+  SeismicSlamOutcome,
+} from './PossessionAbilities';
 
 export const POSSESSION_DURATION_SEC = HAT_POSSESSION_DURATION_SEC;
 export const POSSESSION_POST_IFRAMES_SEC = HERO_POST_POSSESSION_IFRAMES_SEC;
@@ -71,6 +79,10 @@ export interface PossessionStepResult {
   heroKnockedOut: boolean;
   cameraTarget: CameraTarget;
   handoffActive: boolean;
+  phaseCloaked: boolean;
+  lastSeismicSlam: SeismicSlamOutcome | null;
+  rollKnockedEnemyIds: string[];
+  gateInteraction: GateInteractionOutcome | null;
 }
 
 export interface PossessionSnapshot {
@@ -93,6 +105,8 @@ export interface PossessionSnapshot {
   handoffActive: boolean;
   handoffProgress: number;
   lastEndReason: PossessionExitReason | null;
+  phaseCloaked: boolean;
+  obstacleVersion: number;
 }
 
 export interface PossessionFrameworkOptions {
@@ -105,9 +119,14 @@ export interface PossessionFrameworkOptions {
   extraColliders?: readonly CollisionRect[];
   worldBounds?: CameraBounds | null;
   enemies?: readonly PossessableEnemy[];
+  abilityWorld?: PossessionAbilityWorldSystem | null;
+  crackedStones?: readonly CrackedStoneDefinition[];
+  laserGates?: readonly LaserGateDefinition[];
   durationSec?: number;
   handoffDurationSec?: number;
   onAbilityTriggered?: (event: PossessionAbilityEvent) => void;
+  onSeismicSlam?: (outcome: SeismicSlamOutcome) => void;
+  onLaserGateInteraction?: (outcome: GateInteractionOutcome) => void;
   onEnded?: (reason: PossessionExitReason, enemy: PossessableEnemy) => void;
 }
 
@@ -168,9 +187,12 @@ export class PossessionFramework {
   private tileCollisionProvider: TileCollisionProvider | null;
   private extraColliders: CollisionRect[];
   private worldBounds: CameraBounds | null;
+  private abilityWorld: PossessionAbilityWorldSystem | null;
   private readonly durationSec: number;
   private readonly handoffDurationSec: number;
   private readonly onAbilityTriggered?: (event: PossessionAbilityEvent) => void;
+  private readonly onSeismicSlam?: (outcome: SeismicSlamOutcome) => void;
+  private readonly onLaserGateInteraction?: (outcome: GateInteractionOutcome) => void;
   private readonly onEnded?: (
     reason: PossessionExitReason,
     enemy: PossessableEnemy,
@@ -180,6 +202,8 @@ export class PossessionFramework {
   private activeEnemy: PossessableEnemy | null = null;
   private remainingSec = 0;
   private lastEndReason: PossessionExitReason | null = null;
+  private lastSeismicSlam: SeismicSlamOutcome | null = null;
+  private lastGateInteraction: GateInteractionOutcome | null = null;
 
   private handoffActive = false;
   private handoffFromX = 0;
@@ -196,6 +220,20 @@ export class PossessionFramework {
     this.tileCollisionProvider = options.tileCollisionProvider ?? null;
     this.extraColliders = options.extraColliders ? [...options.extraColliders] : [];
     this.worldBounds = options.worldBounds ? { ...options.worldBounds } : null;
+    this.abilityWorld =
+      options.abilityWorld === undefined
+        ? new PossessionAbilityWorldSystem({
+            eventBus: this.eventBus,
+            crackedStones: options.crackedStones,
+            laserGates: options.laserGates,
+          })
+        : options.abilityWorld;
+    if (options.abilityWorld && options.crackedStones) {
+      options.abilityWorld.registerCrackedStones(options.crackedStones);
+    }
+    if (options.abilityWorld && options.laserGates) {
+      options.abilityWorld.registerLaserGates(options.laserGates);
+    }
     this.durationSec = Math.max(
       0.1,
       sanitizeFinite(options.durationSec, POSSESSION_DURATION_SEC),
@@ -205,6 +243,8 @@ export class PossessionFramework {
       sanitizeFinite(options.handoffDurationSec, POSSESSION_CAMERA_HANDOFF_SEC),
     );
     this.onAbilityTriggered = options.onAbilityTriggered;
+    this.onSeismicSlam = options.onSeismicSlam;
+    this.onLaserGateInteraction = options.onLaserGateInteraction;
     this.onEnded = options.onEnded;
 
     if (options.enemies) {
@@ -237,6 +277,37 @@ export class PossessionFramework {
 
   public getCamera(): Camera | null {
     return this.camera;
+  }
+
+  public getAbilityWorld(): PossessionAbilityWorldSystem | null {
+    return this.abilityWorld;
+  }
+
+  public setAbilityWorld(world: PossessionAbilityWorldSystem | null): void {
+    this.abilityWorld = world;
+  }
+
+  public getActiveObstacleColliders(): CollisionRect[] {
+    if (!this.abilityWorld) {
+      return [];
+    }
+    const bypass = Boolean(this.activeEnemy?.isPhaseCloaked());
+    return this.abilityWorld.getAllObstacleColliders(bypass);
+  }
+
+  public getAllObstacleColliders(allowPhaseCloakBypass = false): CollisionRect[] {
+    if (!this.abilityWorld) {
+      return [];
+    }
+    return this.abilityWorld.getAllObstacleColliders(allowPhaseCloakBypass);
+  }
+
+  public getLastSeismicSlam(): SeismicSlamOutcome | null {
+    return this.lastSeismicSlam;
+  }
+
+  public getLastGateInteraction(): GateInteractionOutcome | null {
+    return this.lastGateInteraction;
   }
 
   public setTileCollisionProvider(
@@ -543,6 +614,7 @@ export class PossessionFramework {
     for (const enemy of this.enemies.values()) {
       enemy.updateTimers(safeDt);
     }
+    this.abilityWorld?.update(safeDt);
 
     if (this.handoffActive && safeDt > 0) {
       this.handoffElapsedSec += safeDt;
@@ -552,13 +624,16 @@ export class PossessionFramework {
       }
     }
 
-    let started = false;
-    let ended = false;
+    let started: boolean = false;
+    let ended: boolean = false;
     let endReason: PossessionExitReason | null = null;
-    let abilityTriggered = false;
+    let abilityTriggered: boolean = false;
     let abilityEvent: PossessionAbilityEvent | null = null;
     let damageAppliedToHero = 0;
-    let heroKnockedOut = false;
+    let heroKnockedOut: boolean = false;
+    let stepSeismicSlam: SeismicSlamOutcome | null = null;
+    let rollKnockedEnemyIds: string[] = [];
+    let gateInteraction: GateInteractionOutcome | null = null;
 
     const hatSnap = this.hat ? this.hat.getSnapshot() : null;
     if (!this.activeEnemy && hatSnap?.state === 'Possessing' && hatSnap.targetId) {
@@ -596,24 +671,6 @@ export class PossessionFramework {
             hatSnap.possessionRemainingSec > 0 ? 'manual' : 'expired',
           );
         } else {
-          enemy.stepMovement(
-            {
-              moveX: sanitizeFinite(input.moveX, 0),
-              moveY: sanitizeFinite(input.moveY, 0),
-              colliders: this.extraColliders,
-              tileProvider: this.tileCollisionProvider,
-              worldBounds: this.worldBounds,
-              collisionSolver: this.collisionSolver,
-            },
-            safeDt,
-          );
-
-          this.hero.setPosition(enemy.x, enemy.y);
-          this.hero.setVelocity(0, 0);
-          this.hero.setFacing(enemy.facing);
-          this.hero.setMovementState('Possessing');
-          this.hero.setHasHat(false);
-
           if (input.abilityPressed || input.abilityBuffered) {
             const fired = enemy.triggerAbility();
             if (fired) {
@@ -633,6 +690,64 @@ export class PossessionFramework {
                 sfxId: `ability_${enemy.archetype.toLowerCase()}`,
                 volume: 0.7,
               });
+
+              if (enemy.archetype === 'CrusherOrb' && this.abilityWorld) {
+                stepSeismicSlam = this.abilityWorld.executeSeismicSlam(
+                  enemy,
+                  this.getEnemies(),
+                );
+                this.lastSeismicSlam = stepSeismicSlam;
+                this.syncStunTimers(stepSeismicSlam.stunnedEnemyIds);
+                if (stepSeismicSlam.executed) {
+                  this.camera?.triggerShake(2.5, 0.16);
+                  this.onSeismicSlam?.(stepSeismicSlam);
+                }
+              }
+            }
+          }
+
+          const enemyColliders = this.buildEnemyColliders(enemy.isPhaseCloaked());
+          enemy.stepMovement(
+            {
+              moveX: sanitizeFinite(input.moveX, 0),
+              moveY: sanitizeFinite(input.moveY, 0),
+              colliders: enemyColliders,
+              tileProvider: this.tileCollisionProvider,
+              worldBounds: this.worldBounds,
+              collisionSolver: this.collisionSolver,
+            },
+            safeDt,
+          );
+
+          this.hero.setPosition(enemy.x, enemy.y);
+          this.hero.setVelocity(0, 0);
+          this.hero.setFacing(enemy.facing);
+          this.hero.setMovementState('Possessing');
+          this.hero.setHasHat(false);
+
+          if (
+            enemy.archetype === 'CrusherOrb' &&
+            !enemy.defeated &&
+            this.abilityWorld
+          ) {
+            const rollOutcome = this.abilityWorld.stepCrusherRollKnockback(
+              enemy,
+              this.getEnemies(),
+            );
+            if (rollOutcome.knockedEnemyIds.length > 0) {
+              rollKnockedEnemyIds = rollOutcome.knockedEnemyIds;
+              this.syncStunTimers(rollKnockedEnemyIds);
+            }
+          }
+
+          if (this.abilityWorld) {
+            gateInteraction = this.abilityWorld.checkLaserGateHazards(
+              this.hero,
+              enemy,
+            );
+            if (gateInteraction.hitGateId !== null) {
+              this.lastGateInteraction = gateInteraction;
+              this.onLaserGateInteraction?.(gateInteraction);
             }
           }
 
@@ -640,6 +755,40 @@ export class PossessionFramework {
             exitAndRecord('destroyed');
           }
         }
+      }
+    }
+
+    const unpossessedColliders = this.buildEnemyColliders(false);
+    for (const enemy of this.enemies.values()) {
+      if (enemy === this.activeEnemy || enemy.defeated) {
+        continue;
+      }
+      if (
+        enemy.stunRemainingSec > 0 ||
+        Math.abs(enemy.vx) > 0.5 ||
+        Math.abs(enemy.vy) > 0.5
+      ) {
+        enemy.stepMovement(
+          {
+            moveX: 0,
+            moveY: 0,
+            colliders: unpossessedColliders,
+            tileProvider: this.tileCollisionProvider,
+            worldBounds: this.worldBounds,
+            collisionSolver: this.collisionSolver,
+          },
+          safeDt,
+        );
+      }
+    }
+
+    if (!this.activeEnemy && !ended && this.abilityWorld) {
+      gateInteraction = this.abilityWorld.checkLaserGateHazards(this.hero, null);
+      if (gateInteraction.hitGateId !== null) {
+        this.lastGateInteraction = gateInteraction;
+        this.onLaserGateInteraction?.(gateInteraction);
+        damageAppliedToHero += gateInteraction.damageAppliedToHero;
+        heroKnockedOut = heroKnockedOut || gateInteraction.knockedOut;
       }
     }
 
@@ -663,6 +812,10 @@ export class PossessionFramework {
       heroKnockedOut,
       cameraTarget: this.getCameraTarget(),
       handoffActive: this.handoffActive,
+      phaseCloaked: Boolean(currentEnemy?.isPhaseCloaked()),
+      lastSeismicSlam: stepSeismicSlam,
+      rollKnockedEnemyIds,
+      gateInteraction,
     };
   }
 
@@ -719,7 +872,93 @@ export class PossessionFramework {
       handoffActive: this.handoffActive,
       handoffProgress,
       lastEndReason: this.lastEndReason,
+      phaseCloaked: Boolean(enemy?.isPhaseCloaked()),
+      obstacleVersion: this.abilityWorld
+        ? this.abilityWorld.getObstacleVersion()
+        : 0,
     };
+  }
+
+  public getQaSnapshot(): QaPossessionSnapshot {
+    const enemy = this.activeEnemy;
+    const enemyList = Array.from(this.enemies.values()).map((entry) => ({
+      id: entry.id,
+      archetype: entry.archetype,
+      x: entry.x,
+      y: entry.y,
+      hp: entry.hp,
+      maxHp: entry.maxHp,
+      possessable: entry.possessable,
+      possessed: entry.possessed,
+      defeated: entry.defeated,
+      possessionImmunitySec: entry.possessionImmunitySec,
+      abilityCooldownRemainingSec: entry.abilityCooldownRemainingSec,
+      abilityActiveRemainingSec: entry.abilityActiveRemainingSec,
+    }));
+
+    return {
+      active: enemy !== null,
+      enemyId: enemy ? enemy.id : null,
+      archetype: enemy ? enemy.archetype : null,
+      abilityName: enemy ? enemy.spec.abilityName : null,
+      remainingSec: this.remainingSec,
+      durationSec: this.durationSec,
+      vesselHp: enemy ? enemy.hp : 0,
+      vesselMaxHp: enemy ? enemy.maxHp : 0,
+      abilityCooldownRemainingSec: enemy ? enemy.abilityCooldownRemainingSec : 0,
+      lastEndReason: this.lastEndReason,
+      enemies: enemyList,
+    };
+  }
+
+  private syncStunTimers(enemyIds: readonly string[]): void {
+    if (!this.abilityWorld || enemyIds.length === 0) {
+      return;
+    }
+    for (let i = 0; i < enemyIds.length; i += 1) {
+      const enemyId = enemyIds[i];
+      const target = this.enemies.get(enemyId);
+      if (!target) {
+        continue;
+      }
+      const stunSec = this.abilityWorld.getEnemyStunRemainingSec(enemyId);
+      if (stunSec > 0) {
+        target.applyStun(stunSec);
+      }
+    }
+  }
+
+  private buildEnemyColliders(allowPhaseCloakBypass: boolean): CollisionRect[] {
+    if (!this.abilityWorld) {
+      return this.extraColliders;
+    }
+    const dynamicObstacles =
+      this.abilityWorld.getAllObstacleColliders(allowPhaseCloakBypass);
+    if (!allowPhaseCloakBypass) {
+      return this.extraColliders.length === 0
+        ? dynamicObstacles
+        : [...this.extraColliders, ...dynamicObstacles];
+    }
+    const activeGates = this.abilityWorld.getLaserGateColliders(false);
+    if (activeGates.length === 0) {
+      return this.extraColliders.length === 0
+        ? dynamicObstacles
+        : [...this.extraColliders, ...dynamicObstacles];
+    }
+    const gateIds = new Set<string>();
+    for (let i = 0; i < activeGates.length; i += 1) {
+      const id = activeGates[i].id;
+      if (id) {
+        gateIds.add(id);
+      }
+    }
+    const filteredStatic =
+      gateIds.size === 0
+        ? this.extraColliders
+        : this.extraColliders.filter((rect) => !rect.id || !gateIds.has(rect.id));
+    return filteredStatic.length === 0
+      ? dynamicObstacles
+      : [...filteredStatic, ...dynamicObstacles];
   }
 }
 

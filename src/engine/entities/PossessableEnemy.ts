@@ -154,6 +154,7 @@ export interface PossessableEnemyDefinition {
   readonly neutralTraining?: boolean;
   readonly patrolAnchorX?: number;
   readonly patrolAnchorY?: number;
+  readonly stunRemainingSec?: number;
 }
 
 export interface PossessableEnemySnapshot {
@@ -173,6 +174,8 @@ export interface PossessableEnemySnapshot {
   defeated: boolean;
   neutralTraining: boolean;
   possessionImmunitySec: number;
+  stunRemainingSec: number;
+  phaseCloaked: boolean;
   abilityName: string;
   abilityCooldownRemainingSec: number;
   abilityActiveRemainingSec: number;
@@ -200,7 +203,9 @@ export interface PossessedMoveInput {
   tileProvider?: TileCollisionProvider | null;
   worldBounds?: CameraBounds | null;
   collisionSolver?: CollisionSolver;
-}export interface VesselDamageResult {
+}
+
+export interface VesselDamageResult {
   damageApplied: number;
   hpRemaining: number;
   destroyed: boolean;
@@ -243,6 +248,7 @@ export class PossessableEnemy {
   public possessed = false;
   public defeated = false;
   public possessionImmunitySec = 0;
+  public stunRemainingSec = 0;
   public abilityCooldownRemainingSec = 0;
   public abilityActiveRemainingSec = 0;
   public shieldRecoveryRemainingSec = 0;
@@ -264,6 +270,9 @@ export class PossessableEnemy {
     this.maxHp = this.spec.maxHp;
     this.hp = clampValue(sanitizeFinite(def.hp, this.maxHp), 0, this.maxHp);
     this.defeated = this.hp <= 0;
+    this.stunRemainingSec = this.defeated
+      ? 0
+      : Math.max(0, sanitizeFinite(def.stunRemainingSec, 0));
   }
 
   public updateTimers(dt: number = FIXED_TIMESTEP_SEC): void {
@@ -276,6 +285,9 @@ export class PossessableEnemy {
     }
     if (this.possessionImmunitySec > 0) {
       this.possessionImmunitySec = Math.max(0, this.possessionImmunitySec - safeDt);
+    }
+    if (this.stunRemainingSec > 0) {
+      this.stunRemainingSec = Math.max(0, this.stunRemainingSec - safeDt);
     }
     if (this.abilityCooldownRemainingSec > 0) {
       this.abilityCooldownRemainingSec = Math.max(
@@ -298,6 +310,44 @@ export class PossessableEnemy {
     if (this.hitFlashRemainingSec > 0) {
       this.hitFlashRemainingSec = Math.max(0, this.hitFlashRemainingSec - safeDt);
     }
+  }
+
+  public applyStun(durationSec: number): number {
+    if (this.defeated) {
+      this.stunRemainingSec = 0;
+      return 0;
+    }
+    const safeDur = Math.max(0, sanitizeFinite(durationSec, 0));
+    if (safeDur <= 0) {
+      return this.stunRemainingSec;
+    }
+    if (safeDur > this.stunRemainingSec) {
+      this.stunRemainingSec = safeDur;
+    }
+    this.hitFlashRemainingSec = Math.max(this.hitFlashRemainingSec, 0.1);
+    if (this.archetype === 'ShieldSphere') {
+      this.shieldRecoveryRemainingSec = Math.max(
+        this.shieldRecoveryRemainingSec,
+        safeDur,
+      );
+    }
+    if (this.archetype === 'ScoutDrone') {
+      this.abilityActiveRemainingSec = 0;
+    }
+    return this.stunRemainingSec;
+  }
+
+  public isStunned(): boolean {
+    return !this.defeated && this.stunRemainingSec > 0;
+  }
+
+  public isPhaseCloaked(): boolean {
+    return (
+      this.archetype === 'ScoutDrone' &&
+      !this.defeated &&
+      this.stunRemainingSec <= 0 &&
+      this.abilityActiveRemainingSec > 0
+    );
   }
 
   public evaluateHatContact(
@@ -355,7 +405,8 @@ export class PossessableEnemy {
 
     if (
       this.archetype === 'ShieldSphere' &&
-      this.shieldRecoveryRemainingSec <= 0
+      this.shieldRecoveryRemainingSec <= 0 &&
+      this.stunRemainingSec <= 0
     ) {
       const frontDot = nx * this.facing;
       if (frontDot >= SHIELD_SPHERE_GUARD_HALF_COS) {
@@ -380,6 +431,7 @@ export class PossessableEnemy {
 
   public beginPossession(): void {
     this.possessed = true;
+    this.stunRemainingSec = 0;
     this.hitFlashRemainingSec = 0.08;
   }
 
@@ -391,7 +443,11 @@ export class PossessableEnemy {
   }
 
   public triggerAbility(): boolean {
-    if (this.defeated || this.abilityCooldownRemainingSec > 0) {
+    if (
+      this.defeated ||
+      this.stunRemainingSec > 0 ||
+      this.abilityCooldownRemainingSec > 0
+    ) {
       return false;
     }
     this.abilityCooldownRemainingSec = this.spec.abilityCooldownSec;
@@ -421,6 +477,8 @@ export class PossessableEnemy {
       this.hp = 0;
       this.defeated = true;
       this.possessed = false;
+      this.stunRemainingSec = 0;
+      this.abilityActiveRemainingSec = 0;
     }
     return {
       damageApplied: prevHp - this.hp,
@@ -446,15 +504,22 @@ export class PossessableEnemy {
       return;
     }
 
-    const dir = normalizeVector2D(input.moveX, input.moveY);
+    const effectiveMoveX = this.stunRemainingSec > 0 ? 0 : input.moveX;
+    const effectiveMoveY = this.stunRemainingSec > 0 ? 0 : input.moveY;
+    const dir = normalizeVector2D(effectiveMoveX, effectiveMoveY);
     if (dir.active && Math.abs(dir.x) > 0.15) {
       this.facing = dir.x < 0 ? -1 : 1;
     }
 
     if (this.spec.moveMode === 'ground') {
-      const targetVx = clampValue(sanitizeFinite(input.moveX, 0), -1, 1) * this.spec.moveSpeed;
+      const targetVx =
+        clampValue(sanitizeFinite(effectiveMoveX, 0), -1, 1) * this.spec.moveSpeed;
       const deltaVx = targetVx - this.vx;
-      const stepVx = ENEMY_GROUND_ACCEL * safeDt;
+      const decelRate =
+        this.stunRemainingSec > 0 && !this.grounded
+          ? ENEMY_GROUND_ACCEL * 0.35
+          : ENEMY_GROUND_ACCEL;
+      const stepVx = decelRate * safeDt;
       if (Math.abs(deltaVx) <= stepVx) {
         this.vx = targetVx;
       } else {
@@ -540,6 +605,8 @@ export class PossessableEnemy {
       defeated: this.defeated,
       neutralTraining: this.neutralTraining,
       possessionImmunitySec: this.possessionImmunitySec,
+      stunRemainingSec: this.stunRemainingSec,
+      phaseCloaked: this.isPhaseCloaked(),
       abilityName: this.spec.abilityName,
       abilityCooldownRemainingSec: this.abilityCooldownRemainingSec,
       abilityActiveRemainingSec: this.abilityActiveRemainingSec,
