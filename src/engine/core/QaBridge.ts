@@ -57,6 +57,25 @@ export interface QaRemoteInteractableSnapshot {
   inRange: boolean;
 }
 
+export interface QaCrackedStoneSnapshot {
+  id: string;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  smashed: boolean;
+}
+
+export interface QaLaserGateSnapshot {
+  id: string;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  activeNow: boolean;
+  telegraphing: boolean;
+}
+
 export interface QaPossessableEnemySnapshot {
   id: string;
   archetype: PossessableArchetype;
@@ -70,6 +89,8 @@ export interface QaPossessableEnemySnapshot {
   possessionImmunitySec: number;
   abilityCooldownRemainingSec: number;
   abilityActiveRemainingSec: number;
+  stunRemainingSec?: number;
+  phaseCloaked?: boolean;
 }
 
 export interface QaPossessionSnapshot {
@@ -84,6 +105,10 @@ export interface QaPossessionSnapshot {
   abilityCooldownRemainingSec: number;
   lastEndReason: 'manual' | 'expired' | 'destroyed' | null;
   enemies: readonly QaPossessableEnemySnapshot[];
+  phaseCloaked?: boolean;
+  obstacleVersion?: number;
+  crackedStones?: readonly QaCrackedStoneSnapshot[];
+  laserGates?: readonly QaLaserGateSnapshot[];
 }
 
 export interface QaSnapshot {
@@ -120,11 +145,19 @@ export interface QaSnapshotSource {
   getRemoteInteractables?: () => readonly QaRemoteInteractableSnapshot[] | undefined;
   getPossession?: () => QaPossessionSnapshot | undefined;
   setStaminaForTest?: (value: number) => number | void;
+  triggerPossessionForTest?: (enemyId: string) => boolean;
+  releasePossessionForTest?: () => boolean;
+  triggerPossessedAbilityForTest?: () => boolean;
+  damagePossessedVesselForTest?: (amount: number) => number;
 }
 
 export interface DwQaApi {
   readonly getSnapshot: () => QaSnapshot;
   readonly setStaminaForTest: (value: number) => number;
+  readonly triggerPossessionForTest: (enemyId: string) => boolean;
+  readonly releasePossessionForTest: () => boolean;
+  readonly triggerPossessedAbilityForTest: () => boolean;
+  readonly damagePossessedVesselForTest: (amount: number) => number;
 }
 
 declare global {
@@ -245,13 +278,45 @@ function cloneRemoteInteractables(
   );
 }
 
+function clonePossessionEnemy(
+  enemy: QaPossessableEnemySnapshot,
+): QaPossessableEnemySnapshot {
+  const cloned: QaPossessableEnemySnapshot = {
+    id: enemy.id,
+    archetype: enemy.archetype,
+    x: sanitizeFinite(enemy.x),
+    y: sanitizeFinite(enemy.y),
+    hp: Math.max(0, sanitizeFinite(enemy.hp)),
+    maxHp: Math.max(0, sanitizeFinite(enemy.maxHp)),
+    possessable: Boolean(enemy.possessable),
+    possessed: Boolean(enemy.possessed),
+    defeated: Boolean(enemy.defeated),
+    possessionImmunitySec: Math.max(0, sanitizeFinite(enemy.possessionImmunitySec)),
+    abilityCooldownRemainingSec: Math.max(
+      0,
+      sanitizeFinite(enemy.abilityCooldownRemainingSec),
+    ),
+    abilityActiveRemainingSec: Math.max(
+      0,
+      sanitizeFinite(enemy.abilityActiveRemainingSec),
+    ),
+  };
+  if (enemy.stunRemainingSec !== undefined) {
+    cloned.stunRemainingSec = Math.max(0, sanitizeFinite(enemy.stunRemainingSec));
+  }
+  if (enemy.phaseCloaked !== undefined) {
+    cloned.phaseCloaked = Boolean(enemy.phaseCloaked);
+  }
+  return Object.freeze(cloned);
+}
+
 function clonePossessionSnapshot(
   possession: QaPossessionSnapshot | undefined,
 ): QaPossessionSnapshot | undefined {
   if (!possession) {
     return undefined;
   }
-  return Object.freeze({
+  const cloned: QaPossessionSnapshot = {
     active: Boolean(possession.active),
     enemyId: possession.enemyId ?? null,
     archetype: possession.archetype ?? null,
@@ -265,31 +330,47 @@ function clonePossessionSnapshot(
       sanitizeFinite(possession.abilityCooldownRemainingSec),
     ),
     lastEndReason: possession.lastEndReason ?? null,
-    enemies: Object.freeze(
-      (possession.enemies ?? []).map((enemy) =>
+    enemies: Object.freeze((possession.enemies ?? []).map(clonePossessionEnemy)),
+  };
+  if (possession.phaseCloaked !== undefined) {
+    cloned.phaseCloaked = Boolean(possession.phaseCloaked);
+  }
+  if (possession.obstacleVersion !== undefined) {
+    cloned.obstacleVersion = Math.max(
+      0,
+      Math.floor(sanitizeFinite(possession.obstacleVersion)),
+    );
+  }
+  if (possession.crackedStones !== undefined) {
+    cloned.crackedStones = Object.freeze(
+      possession.crackedStones.map((stone) =>
         Object.freeze({
-          id: enemy.id,
-          archetype: enemy.archetype,
-          x: sanitizeFinite(enemy.x),
-          y: sanitizeFinite(enemy.y),
-          hp: Math.max(0, sanitizeFinite(enemy.hp)),
-          maxHp: Math.max(0, sanitizeFinite(enemy.maxHp)),
-          possessable: Boolean(enemy.possessable),
-          possessed: Boolean(enemy.possessed),
-          defeated: Boolean(enemy.defeated),
-          possessionImmunitySec: Math.max(0, sanitizeFinite(enemy.possessionImmunitySec)),
-          abilityCooldownRemainingSec: Math.max(
-            0,
-            sanitizeFinite(enemy.abilityCooldownRemainingSec),
-          ),
-          abilityActiveRemainingSec: Math.max(
-            0,
-            sanitizeFinite(enemy.abilityActiveRemainingSec),
-          ),
+          id: stone.id,
+          x: sanitizeFinite(stone.x),
+          y: sanitizeFinite(stone.y),
+          width: Math.max(0, sanitizeFinite(stone.width)),
+          height: Math.max(0, sanitizeFinite(stone.height)),
+          smashed: Boolean(stone.smashed),
         }),
       ),
-    ),
-  });
+    );
+  }
+  if (possession.laserGates !== undefined) {
+    cloned.laserGates = Object.freeze(
+      possession.laserGates.map((gate) =>
+        Object.freeze({
+          id: gate.id,
+          x: sanitizeFinite(gate.x),
+          y: sanitizeFinite(gate.y),
+          width: Math.max(0, sanitizeFinite(gate.width)),
+          height: Math.max(0, sanitizeFinite(gate.height)),
+          activeNow: Boolean(gate.activeNow),
+          telegraphing: Boolean(gate.telegraphing),
+        }),
+      ),
+    );
+  }
+  return Object.freeze(cloned);
 }
 
 export class QaBridge {
@@ -300,6 +381,13 @@ export class QaBridge {
     this.api = Object.freeze({
       getSnapshot: () => this.getSnapshot(),
       setStaminaForTest: (value: number) => this.setStaminaForTest(value),
+      triggerPossessionForTest: (enemyId: string) =>
+        this.triggerPossessionForTest(enemyId),
+      releasePossessionForTest: () => this.releasePossessionForTest(),
+      triggerPossessedAbilityForTest: () =>
+        this.triggerPossessedAbilityForTest(),
+      damagePossessedVesselForTest: (amount: number) =>
+        this.damagePossessedVesselForTest(amount),
     });
   }
 
@@ -321,6 +409,27 @@ export class QaBridge {
       }
     }
     return this.getSnapshot().player?.stamina ?? 0;
+  }
+
+  public triggerPossessionForTest(enemyId: string): boolean {
+    if (typeof enemyId !== 'string' || enemyId.length === 0) {
+      return false;
+    }
+    return Boolean(this.source?.triggerPossessionForTest?.(enemyId));
+  }
+
+  public releasePossessionForTest(): boolean {
+    return Boolean(this.source?.releasePossessionForTest?.());
+  }
+
+  public triggerPossessedAbilityForTest(): boolean {
+    return Boolean(this.source?.triggerPossessedAbilityForTest?.());
+  }
+
+  public damagePossessedVesselForTest(amount: number): number {
+    const safeAmount = Math.max(0, sanitizeFinite(amount, 0));
+    const result = this.source?.damagePossessedVesselForTest?.(safeAmount);
+    return typeof result === 'number' && Number.isFinite(result) ? result : -1;
   }
 
   public getSnapshot(): QaSnapshot {
