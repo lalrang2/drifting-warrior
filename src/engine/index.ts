@@ -116,7 +116,9 @@ export {
 export type {
   DwQaApi,
   QaCameraSnapshot,
+  QaCrackedStoneSnapshot,
   QaHatSnapshot,
+  QaLaserGateSnapshot,
   QaPlayerSnapshot,
   QaPossessableEnemySnapshot,
   QaPossessionSnapshot,
@@ -311,7 +313,7 @@ export type {
   WallContactProbeResult,
   WallContactSide,
 } from './physics/AirBrakeWallLogic';
-export {
+export { 
   COLLISION_CORNER_NUDGE_MAX_PX,
   COLLISION_DROP_THROUGH_DURATION_SEC,
   COLLISION_GROUND_PROBE_PX,
@@ -505,6 +507,8 @@ export type {
   CameraDrawState,
   CanvasDisplayMetrics,
 } from './render/PixelCanvas';
+export * from './render/PossessionObstacleRenderer';
+export * from './render/PossessionRenderer';
 export {
   MAX_REMOTE_VISUAL_HEX_FLASHES,
   REMOTE_BELL_SPRITE_SIZE,
