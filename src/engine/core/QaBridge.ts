@@ -1,11 +1,14 @@
 import type {
   ActiveMode,
+  AiAwarenessStage,
   HatState,
   PlayerMovementState,
   PossessableArchetype,
   RegionId,
 } from '../../data/schemas';
 import { VIRTUAL_HEIGHT, VIRTUAL_WIDTH } from '../../ui/theme';
+import { runCombatAndPossessionVerification } from '../mechanics/CombatPossessionVerifier';
+import type { CombatAndPossessionVerificationResult } from '../mechanics/CombatPossessionVerifier';
 
 export interface QaWorldBounds {
   width: number;
@@ -111,6 +114,48 @@ export interface QaReflectableBoltSnapshot {
   sourceEnemyId: string | null;
 }
 
+export interface QaMetalCrateSnapshot {
+  id: string;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  minX: number;
+  maxX: number;
+  pulledCount: number;
+}
+
+export interface QaWaxLockSnapshot {
+  id: string;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  melted: boolean;
+}
+
+export interface QaThermalUpdraftSnapshot {
+  id: string;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  powered: boolean;
+  alwaysActive: boolean;
+  poweredRemainingSec: number;
+}
+
+export interface QaScrapProjectileSnapshot {
+  id: string;
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  damage: number;
+  radius: number;
+  sourceEnemyId: string | null;
+}
+
 export interface QaPossessableEnemySnapshot {
   id: string;
   archetype: PossessableArchetype;
@@ -127,6 +172,7 @@ export interface QaPossessableEnemySnapshot {
   stunRemainingSec?: number;
   phaseCloaked?: boolean;
   reflectorDomeActive?: boolean;
+  heatImmune?: boolean;
 }
 
 export interface QaPossessionSnapshot {
@@ -143,6 +189,7 @@ export interface QaPossessionSnapshot {
   enemies: readonly QaPossessableEnemySnapshot[];
   phaseCloaked?: boolean;
   reflectorDomeActive?: boolean;
+  heatImmune?: boolean;
   obstacleVersion?: number;
   crackedStones?: readonly QaCrackedStoneSnapshot[];
   laserGates?: readonly QaLaserGateSnapshot[];
@@ -153,6 +200,14 @@ export interface QaPossessionSnapshot {
   hiddenWalls?: readonly QaHiddenAcousticWallSnapshot[];
   tuningPillars?: readonly QaTuningPillarSnapshot[];
   activeBolts?: readonly QaReflectableBoltSnapshot[];
+  magnetThermalObstacleVersion?: number;
+  meltedWaxCount?: number;
+  totalCratePulls?: number;
+  totalScrapShots?: number;
+  metalCrates?: readonly QaMetalCrateSnapshot[];
+  waxLocks?: readonly QaWaxLockSnapshot[];
+  thermalVents?: readonly QaThermalUpdraftSnapshot[];
+  activeScrapProjectiles?: readonly QaScrapProjectileSnapshot[];
 }
 
 export interface QaSnapshot {
@@ -182,6 +237,7 @@ export interface QaSnapshotSource {
   getCanvasSize: () => { width: number; height: number };
   getPixelScale: () => number;
   getImageSmoothingEnabled: () => boolean;
+  getAiAwarenessStage?: () => AiAwarenessStage;
   getCamera?: () => QaCameraSnapshot | undefined;
   getPlayer?: () => QaPlayerSnapshot | undefined;
   getHat?: () => QaHatSnapshot | undefined;
@@ -202,6 +258,7 @@ export interface DwQaApi {
   readonly releasePossessionForTest: () => boolean;
   readonly triggerPossessedAbilityForTest: () => boolean;
   readonly damagePossessedVesselForTest: (amount: number) => number;
+  readonly verifyCombatAndPossession: () => CombatAndPossessionVerificationResult;
 }
 
 declare global {
@@ -354,6 +411,9 @@ function clonePossessionEnemy(
   if (enemy.reflectorDomeActive !== undefined) {
     cloned.reflectorDomeActive = Boolean(enemy.reflectorDomeActive);
   }
+  if (enemy.heatImmune !== undefined) {
+    cloned.heatImmune = Boolean(enemy.heatImmune);
+  }
   return Object.freeze(cloned);
 }
 
@@ -384,6 +444,9 @@ function clonePossessionSnapshot(
   }
   if (possession.reflectorDomeActive !== undefined) {
     cloned.reflectorDomeActive = Boolean(possession.reflectorDomeActive);
+  }
+  if (possession.heatImmune !== undefined) {
+    cloned.heatImmune = Boolean(possession.heatImmune);
   }
   if (possession.obstacleVersion !== undefined) {
     cloned.obstacleVersion = Math.max(
@@ -494,6 +557,92 @@ function clonePossessionSnapshot(
       ),
     );
   }
+  if (possession.magnetThermalObstacleVersion !== undefined) {
+    cloned.magnetThermalObstacleVersion = Math.max(
+      0,
+      Math.floor(sanitizeFinite(possession.magnetThermalObstacleVersion)),
+    );
+  }
+  if (possession.meltedWaxCount !== undefined) {
+    cloned.meltedWaxCount = Math.max(
+      0,
+      Math.floor(sanitizeFinite(possession.meltedWaxCount)),
+    );
+  }
+  if (possession.totalCratePulls !== undefined) {
+    cloned.totalCratePulls = Math.max(
+      0,
+      Math.floor(sanitizeFinite(possession.totalCratePulls)),
+    );
+  }
+  if (possession.totalScrapShots !== undefined) {
+    cloned.totalScrapShots = Math.max(
+      0,
+      Math.floor(sanitizeFinite(possession.totalScrapShots)),
+    );
+  }
+  if (possession.metalCrates !== undefined) {
+    cloned.metalCrates = Object.freeze(
+      possession.metalCrates.map((crate) =>
+        Object.freeze({
+          id: crate.id,
+          x: sanitizeFinite(crate.x),
+          y: sanitizeFinite(crate.y),
+          width: Math.max(0, sanitizeFinite(crate.width)),
+          height: Math.max(0, sanitizeFinite(crate.height)),
+          minX: sanitizeFinite(crate.minX),
+          maxX: sanitizeFinite(crate.maxX),
+          pulledCount: Math.max(0, Math.floor(sanitizeFinite(crate.pulledCount))),
+        }),
+      ),
+    );
+  }
+  if (possession.waxLocks !== undefined) {
+    cloned.waxLocks = Object.freeze(
+      possession.waxLocks.map((lock) =>
+        Object.freeze({
+          id: lock.id,
+          x: sanitizeFinite(lock.x),
+          y: sanitizeFinite(lock.y),
+          width: Math.max(0, sanitizeFinite(lock.width)),
+          height: Math.max(0, sanitizeFinite(lock.height)),
+          melted: Boolean(lock.melted),
+        }),
+      ),
+    );
+  }
+  if (possession.thermalVents !== undefined) {
+    cloned.thermalVents = Object.freeze(
+      possession.thermalVents.map((vent) =>
+        Object.freeze({
+          id: vent.id,
+          x: sanitizeFinite(vent.x),
+          y: sanitizeFinite(vent.y),
+          width: Math.max(0, sanitizeFinite(vent.width)),
+          height: Math.max(0, sanitizeFinite(vent.height)),
+          powered: Boolean(vent.powered),
+          alwaysActive: Boolean(vent.alwaysActive),
+          poweredRemainingSec: Math.max(0, sanitizeFinite(vent.poweredRemainingSec)),
+        }),
+      ),
+    );
+  }
+  if (possession.activeScrapProjectiles !== undefined) {
+    cloned.activeScrapProjectiles = Object.freeze(
+      possession.activeScrapProjectiles.map((proj) =>
+        Object.freeze({
+          id: proj.id,
+          x: sanitizeFinite(proj.x),
+          y: sanitizeFinite(proj.y),
+          vx: sanitizeFinite(proj.vx),
+          vy: sanitizeFinite(proj.vy),
+          damage: Math.max(0, sanitizeFinite(proj.damage)),
+          radius: Math.max(0, sanitizeFinite(proj.radius)),
+          sourceEnemyId: proj.sourceEnemyId ?? null,
+        }),
+      ),
+    );
+  }
   return Object.freeze(cloned);
 }
 
@@ -512,6 +661,7 @@ export class QaBridge {
         this.triggerPossessedAbilityForTest(),
       damagePossessedVesselForTest: (amount: number) =>
         this.damagePossessedVesselForTest(amount),
+      verifyCombatAndPossession: () => this.verifyCombatAndPossession(),
     });
   }
 
@@ -554,6 +704,13 @@ export class QaBridge {
     const safeAmount = Math.max(0, sanitizeFinite(amount, 0));
     const result = this.source?.damagePossessedVesselForTest?.(safeAmount);
     return typeof result === 'number' && Number.isFinite(result) ? result : -1;
+  }
+
+  public verifyCombatAndPossession(): CombatAndPossessionVerificationResult {
+    const initialAiAwarenessStage = this.source?.getAiAwarenessStage?.() ?? 0;
+    return runCombatAndPossessionVerification({
+      initialAiAwarenessStage,
+    });
   }
 
   public getSnapshot(): QaSnapshot {

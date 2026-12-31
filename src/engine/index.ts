@@ -120,14 +120,18 @@ export type {
   QaHatSnapshot,
   QaHiddenAcousticWallSnapshot,
   QaLaserGateSnapshot,
+  QaMetalCrateSnapshot,
   QaPlayerSnapshot,
   QaPossessableEnemySnapshot,
   QaPossessionSnapshot,
   QaReflectableBoltSnapshot,
   QaRemoteInteractableSnapshot,
+  QaScrapProjectileSnapshot,
   QaSnapshot,
   QaSnapshotSource,
+  QaThermalUpdraftSnapshot,
   QaTuningPillarSnapshot,
+  QaWaxLockSnapshot,
   QaWorldBounds,
 } from './core/QaBridge';
 export {
@@ -198,6 +202,19 @@ export type {
   VesselDamageResult,
 } from './entities/PossessableEnemy';
 export {
+  AI_STAGE_HP_SCALE,
+  HERO_BASE_STRIKE_DMG,
+  HERO_MAX_ART_STRIKE_DMG,
+  PLAYER_ACT_DPS_SCALE,
+  runCombatAndPossessionVerification,
+  verifyCombatAndPossession,
+} from './mechanics/CombatPossessionVerifier';
+export type {
+  ArchetypeVerificationDetail,
+  CombatAndPossessionVerificationOptions,
+  CombatAndPossessionVerificationResult,
+} from './mechanics/CombatPossessionVerifier';
+export {
   HAT_CATCH_RADIUS,
   HAT_HITBOX_RADIUS,
   HAT_MAX_RANGE,
@@ -242,6 +259,50 @@ export type {
   HatWallSweepInput,
   HatWallSweepResult,
 } from './mechanics/HatWallCollision';
+export {
+  MAGNET_BOT_HOVER_SPEED,
+  MAGNET_BOT_MAX_HP,
+  MAGNET_CRATE_PULL_STEP_PX,
+  MAGNET_POLARITY_TETHER_DAMAGE,
+  MAGNET_SCRAP_PROJECTILE_MAX_LIFE_SEC,
+  MAGNET_SCRAP_PROJECTILE_RADIUS,
+  MAGNET_SCRAP_PROJECTILE_SPEED,
+  MAGNET_TETHER_BEAM_DURATION_SEC,
+  MAGNET_TETHER_RANGE,
+  MAX_MAGNET_TETHER_BEAMS,
+  MAX_SCRAP_PROJECTILES,
+  MAX_SOLAR_FLARE_RINGS,
+  MagnetThermalWorldSystem,
+  THERMAL_CORE_FLOAT_SPEED,
+  THERMAL_CORE_MAX_HP,
+  THERMAL_SOLAR_VENT_BURN_DAMAGE,
+  THERMAL_SOLAR_VENT_DURATION_SEC,
+  THERMAL_SOLAR_VENT_RADIUS,
+  THERMAL_SOLAR_VENT_STUN_SEC,
+  THERMAL_UPDRAFT_FORCE,
+  THERMAL_UPDRAFT_MAX_UP_SPEED,
+  THERMAL_UPDRAFT_POWERED_SEC,
+  createLowCrownMagnetAndThermalEnemies,
+  createLowCrownMagnetThermalObstacles,
+  isThermalCoreHeatImmune,
+} from './mechanics/MagnetThermalAbilities';
+export type {
+  MagnetTetherBeamEffect,
+  MagnetThermalStepSummary,
+  MagnetThermalWorldOptions,
+  MagnetThermalWorldSnapshot,
+  MetalCrateDefinition,
+  MetalCrateSnapshot,
+  PolarityTetherOutcome,
+  ScrapProjectileHit,
+  ScrapProjectileSnapshot,
+  SolarFlareEffect,
+  SolarVentOutcome,
+  ThermalUpdraftDefinition,
+  ThermalUpdraftSnapshot,
+  WaxLockDefinition,
+  WaxLockSnapshot,
+} from './mechanics/MagnetThermalAbilities';
 export {
   JUICE_HARD_LANDING_SHAKE_SPEED,
   JUICE_HEAVY_LANDING_SHAKE_SPEED,
@@ -317,7 +378,7 @@ export type {
   WallContactProbeResult,
   WallContactSide,
 } from './physics/AirBrakeWallLogic';
-export { 
+export {
   COLLISION_CORNER_NUDGE_MAX_PX,
   COLLISION_DROP_THROUGH_DURATION_SEC,
   COLLISION_GROUND_PROBE_PX,
@@ -342,7 +403,7 @@ export type {
   CollisionResult,
   TileCollisionProvider,
 } from './physics/CollisionSolver';
-export { 
+export {
   GROUND_COYOTE_TIME_SEC,
   GROUND_JUMP_AIR_BRAKE_DECEL,
   GROUND_JUMP_AIR_STEER_ACCEL,
@@ -408,7 +469,7 @@ export type {
   PlayerFlightInput,
   StaminaRateContext,
 } from './physics/PlayerController';
-export { 
+export {
   HAT_DEFLECT_RING_DURATION_SEC,
   HAT_DEFLECT_SPARK_COUNT,
   HAT_GLINT_EMIT_INTERVAL_SEC,
@@ -427,7 +488,7 @@ export type {
   HatVisualEffectsSnapshot,
   HatVisualRenderContext,
 } from './render/HatVisualEffects';
-export { 
+export {
   HERO_BODY_HEIGHT,
   HERO_BODY_WIDTH,
   HERO_HAT_HEIGHT,
@@ -455,7 +516,7 @@ export type {
   HeroThrusterVisualMode,
   HeroWalkStep,
 } from './render/HeroSpriteRenderer';
-export { 
+export {
   LOW_CROWN_PARALLAX_PALETTE,
   PARALLAX_LAYER_SPECS,
   PARALLAX_SCROLL_FACTORS,
@@ -476,7 +537,7 @@ export type {
   ParallaxPaletteConfig,
   ParallaxRendererOptions,
 } from './render/ParallaxRenderer';
-export { 
+export {
   HERO_AIR_BRAKE_MIST_INTERVAL_SEC,
   HERO_FOOTSTEP_DUST_INTERVAL_SEC,
   HERO_JUMP_TAKEOFF_DUST_COUNT,
