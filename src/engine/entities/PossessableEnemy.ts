@@ -176,6 +176,7 @@ export interface PossessableEnemySnapshot {
   possessionImmunitySec: number;
   stunRemainingSec: number;
   phaseCloaked: boolean;
+  reflectorDomeActive?: boolean;
   abilityName: string;
   abilityCooldownRemainingSec: number;
   abilityActiveRemainingSec: number;
@@ -330,6 +331,7 @@ export class PossessableEnemy {
         this.shieldRecoveryRemainingSec,
         safeDur,
       );
+      this.abilityActiveRemainingSec = 0;
     }
     if (this.archetype === 'ScoutDrone') {
       this.abilityActiveRemainingSec = 0;
@@ -344,6 +346,15 @@ export class PossessableEnemy {
   public isPhaseCloaked(): boolean {
     return (
       this.archetype === 'ScoutDrone' &&
+      !this.defeated &&
+      this.stunRemainingSec <= 0 &&
+      this.abilityActiveRemainingSec > 0
+    );
+  }
+
+  public isReflectorDomeActive(): boolean {
+    return (
+      this.archetype === 'ShieldSphere' &&
       !this.defeated &&
       this.stunRemainingSec <= 0 &&
       this.abilityActiveRemainingSec > 0
@@ -607,6 +618,7 @@ export class PossessableEnemy {
       possessionImmunitySec: this.possessionImmunitySec,
       stunRemainingSec: this.stunRemainingSec,
       phaseCloaked: this.isPhaseCloaked(),
+      reflectorDomeActive: this.isReflectorDomeActive(),
       abilityName: this.spec.abilityName,
       abilityCooldownRemainingSec: this.abilityCooldownRemainingSec,
       abilityActiveRemainingSec: this.abilityActiveRemainingSec,

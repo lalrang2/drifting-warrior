@@ -118,13 +118,16 @@ export type {
   QaCameraSnapshot,
   QaCrackedStoneSnapshot,
   QaHatSnapshot,
+  QaHiddenAcousticWallSnapshot,
   QaLaserGateSnapshot,
   QaPlayerSnapshot,
   QaPossessableEnemySnapshot,
   QaPossessionSnapshot,
+  QaReflectableBoltSnapshot,
   QaRemoteInteractableSnapshot,
   QaSnapshot,
   QaSnapshotSource,
+  QaTuningPillarSnapshot,
   QaWorldBounds,
 } from './core/QaBridge';
 export {
@@ -291,6 +294,7 @@ export type {
   PossessionStepResult,
 } from './mechanics/PossessionFramework';
 export * from './mechanics/RemoteInteractables';
+export * from './mechanics/ResonanceReflectorAbilities';
 export {
   AIR_BRAKE_DAMPING,
   AIR_BRAKE_MICRO_DRIFT_EPSILON,

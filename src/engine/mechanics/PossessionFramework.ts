@@ -4,7 +4,10 @@ import { engineEventBus } from '../core/EventBus';
 import type { EventBus } from '../core/EventBus';
 import { FIXED_TIMESTEP_SEC, MAX_FRAME_DELTA_SEC } from '../core/GameLoop';
 import type { InputManager } from '../core/InputManager';
-import type { QaPossessionSnapshot } from '../core/QaBridge';
+import type {
+  QaPossessableEnemySnapshot,
+  QaPossessionSnapshot,
+} from '../core/QaBridge';
 import {
   HERO_DESTROYED_VESSEL_SHOCK_DAMAGE,
   HERO_DESTROYED_VESSEL_STAMINA_FRACTION,
@@ -32,6 +35,14 @@ import type {
   LaserGateDefinition,
   SeismicSlamOutcome,
 } from './PossessionAbilities';
+import { ResonanceReflectorWorldSystem } from './ResonanceReflectorAbilities';
+import type {
+  BoltStepSummary,
+  HarmonicPulseOutcome,
+  HiddenAcousticWallDefinition,
+  TuningPillarDefinition,
+  TurretEmitterDefinition,
+} from './ResonanceReflectorAbilities';
 
 export const POSSESSION_DURATION_SEC = HAT_POSSESSION_DURATION_SEC;
 export const POSSESSION_POST_IFRAMES_SEC = HERO_POST_POSSESSION_IFRAMES_SEC;
@@ -80,9 +91,12 @@ export interface PossessionStepResult {
   cameraTarget: CameraTarget;
   handoffActive: boolean;
   phaseCloaked: boolean;
+  reflectorDomeActive: boolean;
   lastSeismicSlam: SeismicSlamOutcome | null;
+  lastHarmonicPulse: HarmonicPulseOutcome | null;
   rollKnockedEnemyIds: string[];
   gateInteraction: GateInteractionOutcome | null;
+  boltStepSummary: BoltStepSummary | null;
 }
 
 export interface PossessionSnapshot {
@@ -106,7 +120,10 @@ export interface PossessionSnapshot {
   handoffProgress: number;
   lastEndReason: PossessionExitReason | null;
   phaseCloaked: boolean;
+  reflectorDomeActive: boolean;
   obstacleVersion: number;
+  resonanceObstacleVersion: number;
+  totalReflectedBolts: number;
 }
 
 export interface PossessionFrameworkOptions {
@@ -122,11 +139,17 @@ export interface PossessionFrameworkOptions {
   abilityWorld?: PossessionAbilityWorldSystem | null;
   crackedStones?: readonly CrackedStoneDefinition[];
   laserGates?: readonly LaserGateDefinition[];
+  resonanceReflectorWorld?: ResonanceReflectorWorldSystem | null;
+  hiddenWalls?: readonly HiddenAcousticWallDefinition[];
+  tuningPillars?: readonly TuningPillarDefinition[];
+  boltEmitters?: readonly TurretEmitterDefinition[];
   durationSec?: number;
   handoffDurationSec?: number;
   onAbilityTriggered?: (event: PossessionAbilityEvent) => void;
   onSeismicSlam?: (outcome: SeismicSlamOutcome) => void;
+  onHarmonicPulse?: (outcome: HarmonicPulseOutcome) => void;
   onLaserGateInteraction?: (outcome: GateInteractionOutcome) => void;
+  onBoltStep?: (summary: BoltStepSummary) => void;
   onEnded?: (reason: PossessionExitReason, enemy: PossessableEnemy) => void;
 }
 
@@ -188,11 +211,14 @@ export class PossessionFramework {
   private extraColliders: CollisionRect[];
   private worldBounds: CameraBounds | null;
   private abilityWorld: PossessionAbilityWorldSystem | null;
+  private resonanceReflectorWorld: ResonanceReflectorWorldSystem | null;
   private readonly durationSec: number;
   private readonly handoffDurationSec: number;
   private readonly onAbilityTriggered?: (event: PossessionAbilityEvent) => void;
   private readonly onSeismicSlam?: (outcome: SeismicSlamOutcome) => void;
+  private readonly onHarmonicPulse?: (outcome: HarmonicPulseOutcome) => void;
   private readonly onLaserGateInteraction?: (outcome: GateInteractionOutcome) => void;
+  private readonly onBoltStep?: (summary: BoltStepSummary) => void;
   private readonly onEnded?: (
     reason: PossessionExitReason,
     enemy: PossessableEnemy,
@@ -200,10 +226,13 @@ export class PossessionFramework {
 
   private readonly enemies = new Map<string, PossessableEnemy>();
   private activeEnemy: PossessableEnemy | null = null;
+  private startedViaHat = false;
   private remainingSec = 0;
   private lastEndReason: PossessionExitReason | null = null;
   private lastSeismicSlam: SeismicSlamOutcome | null = null;
+  private lastHarmonicPulse: HarmonicPulseOutcome | null = null;
   private lastGateInteraction: GateInteractionOutcome | null = null;
+  private lastBoltStepSummary: BoltStepSummary | null = null;
 
   private handoffActive = false;
   private handoffFromX = 0;
@@ -234,6 +263,24 @@ export class PossessionFramework {
     if (options.abilityWorld && options.laserGates) {
       options.abilityWorld.registerLaserGates(options.laserGates);
     }
+    this.resonanceReflectorWorld =
+      options.resonanceReflectorWorld === undefined
+        ? new ResonanceReflectorWorldSystem({
+            eventBus: this.eventBus,
+            hiddenWalls: options.hiddenWalls,
+            tuningPillars: options.tuningPillars,
+            boltEmitters: options.boltEmitters,
+          })
+        : options.resonanceReflectorWorld;
+    if (options.resonanceReflectorWorld && options.hiddenWalls) {
+      options.resonanceReflectorWorld.registerHiddenWalls(options.hiddenWalls);
+    }
+    if (options.resonanceReflectorWorld && options.tuningPillars) {
+      options.resonanceReflectorWorld.registerTuningPillars(options.tuningPillars);
+    }
+    if (options.resonanceReflectorWorld && options.boltEmitters) {
+      options.resonanceReflectorWorld.registerBoltEmitters(options.boltEmitters);
+    }
     this.durationSec = Math.max(
       0.1,
       sanitizeFinite(options.durationSec, POSSESSION_DURATION_SEC),
@@ -244,7 +291,9 @@ export class PossessionFramework {
     );
     this.onAbilityTriggered = options.onAbilityTriggered;
     this.onSeismicSlam = options.onSeismicSlam;
+    this.onHarmonicPulse = options.onHarmonicPulse;
     this.onLaserGateInteraction = options.onLaserGateInteraction;
+    this.onBoltStep = options.onBoltStep;
     this.onEnded = options.onEnded;
 
     if (options.enemies) {
@@ -287,27 +336,60 @@ export class PossessionFramework {
     this.abilityWorld = world;
   }
 
-  public getActiveObstacleColliders(): CollisionRect[] {
-    if (!this.abilityWorld) {
-      return [];
-    }
-    const bypass = Boolean(this.activeEnemy?.isPhaseCloaked());
-    return this.abilityWorld.getAllObstacleColliders(bypass);
+  public getResonanceReflectorWorld(): ResonanceReflectorWorldSystem | null {
+    return this.resonanceReflectorWorld;
   }
 
-  public getAllObstacleColliders(allowPhaseCloakBypass = false): CollisionRect[] {
-    if (!this.abilityWorld) {
-      return [];
+  public setResonanceReflectorWorld(
+    world: ResonanceReflectorWorldSystem | null,
+  ): void {
+    this.resonanceReflectorWorld = world;
+  }
+
+  public getObstacleVersion(): number {
+    return (
+      (this.abilityWorld?.getObstacleVersion() ?? 0) +
+      (this.resonanceReflectorWorld?.getObstacleVersion() ?? 0)
+    );
+  }
+
+  public getActiveObstacleColliders(): CollisionRect[] {
+    const bypass = Boolean(this.activeEnemy?.isPhaseCloaked());
+    return this.getAllObstacleColliders(bypass);
+  }
+
+  public getAllObstacleColliders(
+    allowPhaseCloakBypass = false,
+  ): CollisionRect[] {
+    const abilityColliders = this.abilityWorld
+      ? this.abilityWorld.getAllObstacleColliders(allowPhaseCloakBypass)
+      : [];
+    const hiddenWallColliders = this.resonanceReflectorWorld
+      ? this.resonanceReflectorWorld.getHiddenWallColliders()
+      : [];
+    if (abilityColliders.length === 0) {
+      return hiddenWallColliders;
     }
-    return this.abilityWorld.getAllObstacleColliders(allowPhaseCloakBypass);
+    if (hiddenWallColliders.length === 0) {
+      return abilityColliders;
+    }
+    return [...abilityColliders, ...hiddenWallColliders];
   }
 
   public getLastSeismicSlam(): SeismicSlamOutcome | null {
     return this.lastSeismicSlam;
   }
 
+  public getLastHarmonicPulse(): HarmonicPulseOutcome | null {
+    return this.lastHarmonicPulse;
+  }
+
   public getLastGateInteraction(): GateInteractionOutcome | null {
     return this.lastGateInteraction;
+  }
+
+  public getLastBoltStepSummary(): BoltStepSummary | null {
+    return this.lastBoltStepSummary;
   }
 
   public setTileCollisionProvider(
@@ -442,6 +524,11 @@ export class PossessionFramework {
     this.handoffActive =
       Math.hypot(enemy.x - this.handoffFromX, enemy.y - this.handoffFromY) > 1;
 
+    const hatSnap = this.hat ? this.hat.getSnapshot() : null;
+    this.startedViaHat = Boolean(
+      hatSnap && hatSnap.state === 'Possessing' && hatSnap.targetId === enemy.id,
+    );
+
     const prevHeroState = this.hero.state;
     this.activeEnemy = enemy;
     this.remainingSec = this.durationSec;
@@ -499,6 +586,7 @@ export class PossessionFramework {
 
     const preExitTarget = this.getCameraTarget();
     this.activeEnemy = null;
+    this.startedViaHat = false;
     this.remainingSec = 0;
     this.lastEndReason = reason;
 
@@ -562,7 +650,7 @@ export class PossessionFramework {
     }
 
     this.hero.setMovementState('AirborneDrift');
-    if (!this.hat) {
+    if (!this.hat || this.hat.getState() === 'Ready') {
       this.hero.setHasHat(true);
     } else if (this.hat.getState() === 'Possessing') {
       this.hat.step({ releasePressed: true }, 0);
@@ -590,6 +678,13 @@ export class PossessionFramework {
     this.onEnded?.(reason, enemy);
 
     return { ended: true, damageAppliedToHero, heroKnockedOut };
+  }
+
+  public triggerPossessedAbility(): boolean {
+    if (!this.activeEnemy) {
+      return false;
+    }
+    return this.step({ abilityPressed: true }, 0).abilityTriggered;
   }
 
   public update(
@@ -632,8 +727,10 @@ export class PossessionFramework {
     let damageAppliedToHero = 0;
     let heroKnockedOut: boolean = false;
     let stepSeismicSlam: SeismicSlamOutcome | null = null;
+    let stepHarmonicPulse: HarmonicPulseOutcome | null = null;
     let rollKnockedEnemyIds: string[] = [];
     let gateInteraction: GateInteractionOutcome | null = null;
+    let stepBoltSummary: BoltStepSummary | null = null;
 
     const hatSnap = this.hat ? this.hat.getSnapshot() : null;
     if (!this.activeEnemy && hatSnap?.state === 'Possessing' && hatSnap.targetId) {
@@ -648,14 +745,16 @@ export class PossessionFramework {
       }
     }
 
+    const allEnemies = this.getEnemies();
+
     if (this.activeEnemy) {
       const enemy = this.activeEnemy;
       const exitAndRecord = (reason: PossessionExitReason): void => {
         const res = this.releasePossession(reason);
         ended = res.ended;
         endReason = reason;
-        damageAppliedToHero = res.damageAppliedToHero;
-        heroKnockedOut = res.heroKnockedOut;
+        damageAppliedToHero += res.damageAppliedToHero;
+        heroKnockedOut = heroKnockedOut || res.heroKnockedOut;
       };
 
       if (enemy.defeated) {
@@ -666,7 +765,7 @@ export class PossessionFramework {
           exitAndRecord('manual');
         } else if (this.remainingSec <= 0) {
           exitAndRecord('expired');
-        } else if (hatSnap && hatSnap.state !== 'Possessing') {
+        } else if (this.startedViaHat && hatSnap && hatSnap.state !== 'Possessing') {
           exitAndRecord(
             hatSnap.possessionRemainingSec > 0 ? 'manual' : 'expired',
           );
@@ -685,33 +784,49 @@ export class PossessionFramework {
                 facing: enemy.facing,
                 cooldownSec: enemy.spec.abilityCooldownSec,
               };
-              this.onAbilityTriggered?.(abilityEvent);
-              this.eventBus?.emit('audio:sfxRequested', {
-                sfxId: `ability_${enemy.archetype.toLowerCase()}`,
-                volume: 0.7,
-              });
-
               if (enemy.archetype === 'CrusherOrb' && this.abilityWorld) {
                 stepSeismicSlam = this.abilityWorld.executeSeismicSlam(
                   enemy,
-                  this.getEnemies(),
+                  allEnemies,
                 );
                 this.lastSeismicSlam = stepSeismicSlam;
-                this.syncStunTimers(stepSeismicSlam.stunnedEnemyIds);
-                if (stepSeismicSlam.executed) {
-                  this.camera?.triggerShake(2.5, 0.16);
-                  this.onSeismicSlam?.(stepSeismicSlam);
-                }
+                this.onSeismicSlam?.(stepSeismicSlam);
+              } else if (
+                enemy.archetype === 'ResonanceBot' &&
+                this.resonanceReflectorWorld
+              ) {
+                stepHarmonicPulse = this.resonanceReflectorWorld.executeHarmonicPulse(
+                  enemy,
+                  allEnemies,
+                );
+                this.lastHarmonicPulse = stepHarmonicPulse;
+                this.onHarmonicPulse?.(stepHarmonicPulse);
+              } else if (enemy.archetype === 'ShieldSphere') {
+                this.eventBus?.emit('audio:sfxRequested', {
+                  sfxId: 'reflector_dome',
+                  volume: 0.72,
+                });
+              } else if (enemy.archetype === 'ScoutDrone') {
+                this.eventBus?.emit('audio:sfxRequested', {
+                  sfxId: 'phase_cloak',
+                  volume: 0.68,
+                });
               }
+              this.onAbilityTriggered?.(abilityEvent);
             }
           }
 
-          const enemyColliders = this.buildEnemyColliders(enemy.isPhaseCloaked());
+          const activeObstacleColliders = this.getActiveObstacleColliders();
+          const activeColliders =
+            activeObstacleColliders.length > 0
+              ? [...this.extraColliders, ...activeObstacleColliders]
+              : this.extraColliders;
+
           enemy.stepMovement(
             {
-              moveX: sanitizeFinite(input.moveX, 0),
-              moveY: sanitizeFinite(input.moveY, 0),
-              colliders: enemyColliders,
+              moveX: input.moveX ?? 0,
+              moveY: input.moveY ?? 0,
+              colliders: activeColliders,
               tileProvider: this.tileCollisionProvider,
               worldBounds: this.worldBounds,
               collisionSolver: this.collisionSolver,
@@ -720,59 +835,61 @@ export class PossessionFramework {
           );
 
           this.hero.setPosition(enemy.x, enemy.y);
-          this.hero.setVelocity(0, 0);
           this.hero.setFacing(enemy.facing);
-          this.hero.setMovementState('Possessing');
-          this.hero.setHasHat(false);
+          this.hero.setVelocity(0, 0);
 
-          if (
-            enemy.archetype === 'CrusherOrb' &&
-            !enemy.defeated &&
-            this.abilityWorld
-          ) {
+          if (enemy.archetype === 'CrusherOrb' && this.abilityWorld) {
             const rollOutcome = this.abilityWorld.stepCrusherRollKnockback(
               enemy,
-              this.getEnemies(),
+              allEnemies,
             );
-            if (rollOutcome.knockedEnemyIds.length > 0) {
-              rollKnockedEnemyIds = rollOutcome.knockedEnemyIds;
-              this.syncStunTimers(rollKnockedEnemyIds);
-            }
+            rollKnockedEnemyIds = rollOutcome.knockedEnemyIds;
           }
 
           if (this.abilityWorld) {
-            gateInteraction = this.abilityWorld.checkLaserGateHazards(
+            const gateRes = this.abilityWorld.checkLaserGateHazards(
               this.hero,
-              enemy,
+              this.activeEnemy,
             );
-            if (gateInteraction.hitGateId !== null) {
-              this.lastGateInteraction = gateInteraction;
-              this.onLaserGateInteraction?.(gateInteraction);
+            gateInteraction = gateRes;
+            this.lastGateInteraction = gateRes;
+            this.onLaserGateInteraction?.(gateRes);
+            if (gateRes.vesselDestroyed) {
+              exitAndRecord('destroyed');
             }
-          }
-
-          if (enemy.defeated) {
-            exitAndRecord('destroyed');
           }
         }
       }
     }
 
-    const unpossessedColliders = this.buildEnemyColliders(false);
-    for (const enemy of this.enemies.values()) {
-      if (enemy === this.activeEnemy || enemy.defeated) {
+    const nonPossessedObstacleColliders = this.getAllObstacleColliders(false);
+    const nonPossessedColliders =
+      nonPossessedObstacleColliders.length > 0
+        ? [...this.extraColliders, ...nonPossessedObstacleColliders]
+        : this.extraColliders;
+
+    for (let i = 0; i < allEnemies.length; i += 1) {
+      const other = allEnemies[i];
+      if (other.id === this.activeEnemy?.id || other.defeated) {
         continue;
       }
-      if (
-        enemy.stunRemainingSec > 0 ||
-        Math.abs(enemy.vx) > 0.5 ||
-        Math.abs(enemy.vy) > 0.5
-      ) {
-        enemy.stepMovement(
+      if (this.abilityWorld?.isEnemyStunned(other.id)) {
+        const worldStun = this.abilityWorld.getEnemyStunRemainingSec(other.id);
+        if (worldStun > other.stunRemainingSec) {
+          other.applyStun(worldStun);
+        }
+      }
+      const needsPhysicsStep =
+        other.isStunned() ||
+        Math.abs(other.vx) > 0.5 ||
+        Math.abs(other.vy) > 0.5 ||
+        (other.spec.moveMode === 'ground' && !other.grounded);
+      if (needsPhysicsStep) {
+        other.stepMovement(
           {
             moveX: 0,
             moveY: 0,
-            colliders: unpossessedColliders,
+            colliders: nonPossessedColliders,
             tileProvider: this.tileCollisionProvider,
             worldBounds: this.worldBounds,
             collisionSolver: this.collisionSolver,
@@ -783,12 +900,47 @@ export class PossessionFramework {
     }
 
     if (!this.activeEnemy && !ended && this.abilityWorld) {
-      gateInteraction = this.abilityWorld.checkLaserGateHazards(this.hero, null);
-      if (gateInteraction.hitGateId !== null) {
-        this.lastGateInteraction = gateInteraction;
-        this.onLaserGateInteraction?.(gateInteraction);
-        damageAppliedToHero += gateInteraction.damageAppliedToHero;
-        heroKnockedOut = heroKnockedOut || gateInteraction.knockedOut;
+      const gateRes = this.abilityWorld.checkLaserGateHazards(this.hero, null);
+      gateInteraction = gateRes;
+      this.lastGateInteraction = gateRes;
+      this.onLaserGateInteraction?.(gateRes);
+      damageAppliedToHero += gateRes.damageAppliedToHero;
+      heroKnockedOut = heroKnockedOut || gateRes.knockedOut;
+    }
+
+    if (this.resonanceReflectorWorld) {
+      const crackedColliders = this.abilityWorld
+        ? this.abilityWorld.getCrackedStoneColliders()
+        : [];
+      const hiddenWallColliders =
+        this.resonanceReflectorWorld.getHiddenWallColliders();
+      const boltSolidColliders =
+        crackedColliders.length === 0 && hiddenWallColliders.length === 0
+          ? this.extraColliders
+          : [
+              ...this.extraColliders,
+              ...crackedColliders,
+              ...hiddenWallColliders,
+            ];
+      const boltSummary = this.resonanceReflectorWorld.stepWorld(
+        safeDt,
+        this.hero,
+        this.activeEnemy,
+        allEnemies,
+        boltSolidColliders,
+        this.worldBounds,
+      );
+      stepBoltSummary = boltSummary;
+      this.lastBoltStepSummary = boltSummary;
+      this.onBoltStep?.(boltSummary);
+      damageAppliedToHero += boltSummary.heroDamageApplied;
+      heroKnockedOut = heroKnockedOut || boltSummary.heroKnockedOut;
+      if (boltSummary.vesselDestroyed && this.activeEnemy) {
+        const res = this.releasePossession('destroyed');
+        ended = res.ended;
+        endReason = 'destroyed';
+        damageAppliedToHero += res.damageAppliedToHero;
+        heroKnockedOut = heroKnockedOut || res.heroKnockedOut;
       }
     }
 
@@ -798,8 +950,8 @@ export class PossessionFramework {
       started,
       ended,
       endReason,
-      enemyId: currentEnemy ? currentEnemy.id : null,
-      archetype: currentEnemy ? currentEnemy.archetype : null,
+      enemyId: currentEnemy?.id ?? null,
+      archetype: currentEnemy?.archetype ?? null,
       remainingSec: this.remainingSec,
       durationSec: this.durationSec,
       progressFraction:
@@ -813,14 +965,17 @@ export class PossessionFramework {
       cameraTarget: this.getCameraTarget(),
       handoffActive: this.handoffActive,
       phaseCloaked: Boolean(currentEnemy?.isPhaseCloaked()),
+      reflectorDomeActive: Boolean(currentEnemy?.isReflectorDomeActive()),
       lastSeismicSlam: stepSeismicSlam,
+      lastHarmonicPulse: stepHarmonicPulse,
       rollKnockedEnemyIds,
       gateInteraction,
+      boltStepSummary: stepBoltSummary,
     };
   }
 
   public getCameraTarget(): CameraTarget {
-    const rawTarget: CameraTarget = this.activeEnemy
+    const base: CameraTarget = this.activeEnemy
       ? {
           x: this.activeEnemy.x,
           y: this.activeEnemy.y,
@@ -828,137 +983,169 @@ export class PossessionFramework {
           vy: this.activeEnemy.vy,
         }
       : this.hero.getCameraTarget();
-
-    if (!this.handoffActive || this.handoffDurationSec <= 0) {
-      return rawTarget;
+    if (!this.handoffActive) {
+      return base;
     }
     const t = clampValue(this.handoffElapsedSec / this.handoffDurationSec, 0, 1);
-    const eased = t * t * (3 - 2 * t);
+    const inv = 1 - t;
+    const eased = 1 - inv * inv * inv;
     return {
-      x: this.handoffFromX + (rawTarget.x - this.handoffFromX) * eased,
-      y: this.handoffFromY + (rawTarget.y - this.handoffFromY) * eased,
-      vx: (rawTarget.vx ?? 0) * eased,
-      vy: (rawTarget.vy ?? 0) * eased,
+      x: this.handoffFromX + (base.x - this.handoffFromX) * eased,
+      y: this.handoffFromY + (base.y - this.handoffFromY) * eased,
+      vx: base.vx,
+      vy: base.vy,
     };
   }
 
   public getSnapshot(): PossessionSnapshot {
-    const enemy = this.activeEnemy;
-    const mount = enemy ? enemy.getHatMountPosition() : { x: 0, y: 0 };
+    const active = this.activeEnemy;
+    const mount = active
+      ? active.getHatMountPosition()
+      : { x: this.hero.x, y: this.hero.y };
     const handoffProgress = this.handoffActive
       ? clampValue(this.handoffElapsedSec / this.handoffDurationSec, 0, 1)
       : 1;
+    const abilityObstacleVersion = this.abilityWorld?.getObstacleVersion() ?? 0;
+    const resonanceObstacleVersion =
+      this.resonanceReflectorWorld?.getObstacleVersion() ?? 0;
 
     return {
-      active: enemy !== null,
-      enemyId: enemy ? enemy.id : null,
-      archetype: enemy ? enemy.archetype : null,
-      displayName: enemy ? enemy.spec.displayName : null,
-      abilityName: enemy ? enemy.spec.abilityName : null,
+      active: active !== null,
+      enemyId: active?.id ?? null,
+      archetype: active?.archetype ?? null,
+      displayName: active?.spec.displayName ?? null,
+      abilityName: active?.spec.abilityName ?? null,
       remainingSec: this.remainingSec,
       durationSec: this.durationSec,
       progressFraction:
         this.durationSec > 0
           ? clampValue(this.remainingSec / this.durationSec, 0, 1)
           : 0,
-      abilityCooldownRemainingSec: enemy ? enemy.abilityCooldownRemainingSec : 0,
-      abilityActiveRemainingSec: enemy ? enemy.abilityActiveRemainingSec : 0,
-      vesselHp: enemy ? enemy.hp : 0,
-      vesselMaxHp: enemy ? enemy.maxHp : 0,
-      vesselX: enemy ? enemy.x : 0,
-      vesselY: enemy ? enemy.y : 0,
+      abilityCooldownRemainingSec: active?.abilityCooldownRemainingSec ?? 0,
+      abilityActiveRemainingSec: active?.abilityActiveRemainingSec ?? 0,
+      vesselHp: active?.hp ?? 0,
+      vesselMaxHp: active?.maxHp ?? 0,
+      vesselX: active?.x ?? this.hero.x,
+      vesselY: active?.y ?? this.hero.y,
       hatMountX: mount.x,
       hatMountY: mount.y,
       handoffActive: this.handoffActive,
       handoffProgress,
       lastEndReason: this.lastEndReason,
-      phaseCloaked: Boolean(enemy?.isPhaseCloaked()),
-      obstacleVersion: this.abilityWorld
-        ? this.abilityWorld.getObstacleVersion()
-        : 0,
+      phaseCloaked: Boolean(active?.isPhaseCloaked()),
+      reflectorDomeActive: Boolean(active?.isReflectorDomeActive()),
+      obstacleVersion: abilityObstacleVersion + resonanceObstacleVersion,
+      resonanceObstacleVersion,
+      totalReflectedBolts:
+        this.resonanceReflectorWorld?.getTotalReflectedBolts() ?? 0,
     };
   }
 
   public getQaSnapshot(): QaPossessionSnapshot {
-    const enemy = this.activeEnemy;
-    const enemyList = Array.from(this.enemies.values()).map((entry) => ({
-      id: entry.id,
-      archetype: entry.archetype,
-      x: entry.x,
-      y: entry.y,
-      hp: entry.hp,
-      maxHp: entry.maxHp,
-      possessable: entry.possessable,
-      possessed: entry.possessed,
-      defeated: entry.defeated,
-      possessionImmunitySec: entry.possessionImmunitySec,
-      abilityCooldownRemainingSec: entry.abilityCooldownRemainingSec,
-      abilityActiveRemainingSec: entry.abilityActiveRemainingSec,
-    }));
+    const active = this.activeEnemy;
+    const abilitySnap = this.abilityWorld?.getSnapshot();
+    const resonanceSnap = this.resonanceReflectorWorld?.getSnapshot();
+    const enemies: QaPossessableEnemySnapshot[] = [];
 
-    return {
-      active: enemy !== null,
-      enemyId: enemy ? enemy.id : null,
-      archetype: enemy ? enemy.archetype : null,
-      abilityName: enemy ? enemy.spec.abilityName : null,
+    for (const enemy of this.enemies.values()) {
+      const worldStun = this.abilityWorld?.getEnemyStunRemainingSec(enemy.id) ?? 0;
+      const effectiveStun = Math.max(enemy.stunRemainingSec, worldStun);
+      enemies.push({
+        id: enemy.id,
+        archetype: enemy.archetype,
+        x: enemy.x,
+        y: enemy.y,
+        hp: enemy.hp,
+        maxHp: enemy.maxHp,
+        possessable: enemy.possessable,
+        possessed: enemy.possessed,
+        defeated: enemy.defeated,
+        possessionImmunitySec: enemy.possessionImmunitySec,
+        abilityCooldownRemainingSec: enemy.abilityCooldownRemainingSec,
+        abilityActiveRemainingSec: enemy.abilityActiveRemainingSec,
+        stunRemainingSec: effectiveStun,
+        phaseCloaked: enemy.isPhaseCloaked(),
+        reflectorDomeActive: enemy.isReflectorDomeActive(),
+      });
+    }
+
+    const qaSnap: QaPossessionSnapshot = {
+      active: active !== null,
+      enemyId: active?.id ?? null,
+      archetype: active?.archetype ?? null,
+      abilityName: active?.spec.abilityName ?? null,
       remainingSec: this.remainingSec,
       durationSec: this.durationSec,
-      vesselHp: enemy ? enemy.hp : 0,
-      vesselMaxHp: enemy ? enemy.maxHp : 0,
-      abilityCooldownRemainingSec: enemy ? enemy.abilityCooldownRemainingSec : 0,
+      vesselHp: active?.hp ?? 0,
+      vesselMaxHp: active?.maxHp ?? 0,
+      abilityCooldownRemainingSec: active?.abilityCooldownRemainingSec ?? 0,
       lastEndReason: this.lastEndReason,
-      enemies: enemyList,
+      enemies,
+      phaseCloaked: Boolean(active?.isPhaseCloaked()),
+      reflectorDomeActive: Boolean(active?.isReflectorDomeActive()),
     };
-  }
 
-  private syncStunTimers(enemyIds: readonly string[]): void {
-    if (!this.abilityWorld || enemyIds.length === 0) {
-      return;
+    if (abilitySnap) {
+      qaSnap.obstacleVersion = abilitySnap.obstacleVersion;
+      qaSnap.crackedStones = abilitySnap.crackedStones.map((stone) => ({
+        id: stone.id,
+        x: stone.x,
+        y: stone.y,
+        width: stone.width,
+        height: stone.height,
+        smashed: stone.smashed,
+      }));
+      qaSnap.laserGates = abilitySnap.laserGates.map((gate) => ({
+        id: gate.id,
+        x: gate.x,
+        y: gate.y,
+        width: gate.width,
+        height: gate.height,
+        activeNow: gate.activeNow,
+        telegraphing: gate.telegraphing,
+      }));
     }
-    for (let i = 0; i < enemyIds.length; i += 1) {
-      const enemyId = enemyIds[i];
-      const target = this.enemies.get(enemyId);
-      if (!target) {
-        continue;
-      }
-      const stunSec = this.abilityWorld.getEnemyStunRemainingSec(enemyId);
-      if (stunSec > 0) {
-        target.applyStun(stunSec);
-      }
-    }
-  }
 
-  private buildEnemyColliders(allowPhaseCloakBypass: boolean): CollisionRect[] {
-    if (!this.abilityWorld) {
-      return this.extraColliders;
+    if (resonanceSnap) {
+      qaSnap.resonanceObstacleVersion = resonanceSnap.obstacleVersion;
+      qaSnap.totalReflectedBolts = resonanceSnap.totalReflectedBolts;
+      qaSnap.revealedWallCount = resonanceSnap.revealedWallCount;
+      qaSnap.rungPillarCount = resonanceSnap.rungPillarCount;
+      qaSnap.hiddenWalls = resonanceSnap.hiddenWalls.map((wall) => ({
+        id: wall.id,
+        x: wall.x,
+        y: wall.y,
+        width: wall.width,
+        height: wall.height,
+        revealed: wall.revealed,
+        revealRemainingSec: wall.revealRemainingSec,
+      }));
+      qaSnap.tuningPillars = resonanceSnap.tuningPillars.map((pillar) => ({
+        id: pillar.id,
+        x: pillar.x,
+        y: pillar.y,
+        width: pillar.width,
+        height: pillar.height,
+        pitchIndex: pillar.pitchIndex,
+        rung: pillar.rung,
+        ringCount: pillar.ringCount,
+        ringRemainingSec: pillar.ringRemainingSec,
+      }));
+      qaSnap.activeBolts = resonanceSnap.activeBolts.map((bolt) => ({
+        id: bolt.id,
+        x: bolt.x,
+        y: bolt.y,
+        vx: bolt.vx,
+        vy: bolt.vy,
+        damage: bolt.damage,
+        radius: bolt.radius,
+        reflected: bolt.reflected,
+        reflectedCount: bolt.reflectedCount,
+        sourceEnemyId: bolt.sourceEnemyId,
+      }));
     }
-    const dynamicObstacles =
-      this.abilityWorld.getAllObstacleColliders(allowPhaseCloakBypass);
-    if (!allowPhaseCloakBypass) {
-      return this.extraColliders.length === 0
-        ? dynamicObstacles
-        : [...this.extraColliders, ...dynamicObstacles];
-    }
-    const activeGates = this.abilityWorld.getLaserGateColliders(false);
-    if (activeGates.length === 0) {
-      return this.extraColliders.length === 0
-        ? dynamicObstacles
-        : [...this.extraColliders, ...dynamicObstacles];
-    }
-    const gateIds = new Set<string>();
-    for (let i = 0; i < activeGates.length; i += 1) {
-      const id = activeGates[i].id;
-      if (id) {
-        gateIds.add(id);
-      }
-    }
-    const filteredStatic =
-      gateIds.size === 0
-        ? this.extraColliders
-        : this.extraColliders.filter((rect) => !rect.id || !gateIds.has(rect.id));
-    return filteredStatic.length === 0
-      ? dynamicObstacles
-      : [...filteredStatic, ...dynamicObstacles];
+
+    return qaSnap;
   }
 }
 

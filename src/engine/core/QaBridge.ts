@@ -76,6 +76,41 @@ export interface QaLaserGateSnapshot {
   telegraphing: boolean;
 }
 
+export interface QaHiddenAcousticWallSnapshot {
+  id: string;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  revealed: boolean;
+  revealRemainingSec: number;
+}
+
+export interface QaTuningPillarSnapshot {
+  id: string;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  pitchIndex: number;
+  rung: boolean;
+  ringCount: number;
+  ringRemainingSec: number;
+}
+
+export interface QaReflectableBoltSnapshot {
+  id: string;
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  damage: number;
+  radius: number;
+  reflected: boolean;
+  reflectedCount: number;
+  sourceEnemyId: string | null;
+}
+
 export interface QaPossessableEnemySnapshot {
   id: string;
   archetype: PossessableArchetype;
@@ -91,6 +126,7 @@ export interface QaPossessableEnemySnapshot {
   abilityActiveRemainingSec: number;
   stunRemainingSec?: number;
   phaseCloaked?: boolean;
+  reflectorDomeActive?: boolean;
 }
 
 export interface QaPossessionSnapshot {
@@ -106,9 +142,17 @@ export interface QaPossessionSnapshot {
   lastEndReason: 'manual' | 'expired' | 'destroyed' | null;
   enemies: readonly QaPossessableEnemySnapshot[];
   phaseCloaked?: boolean;
+  reflectorDomeActive?: boolean;
   obstacleVersion?: number;
   crackedStones?: readonly QaCrackedStoneSnapshot[];
   laserGates?: readonly QaLaserGateSnapshot[];
+  resonanceObstacleVersion?: number;
+  totalReflectedBolts?: number;
+  revealedWallCount?: number;
+  rungPillarCount?: number;
+  hiddenWalls?: readonly QaHiddenAcousticWallSnapshot[];
+  tuningPillars?: readonly QaTuningPillarSnapshot[];
+  activeBolts?: readonly QaReflectableBoltSnapshot[];
 }
 
 export interface QaSnapshot {
@@ -307,6 +351,9 @@ function clonePossessionEnemy(
   if (enemy.phaseCloaked !== undefined) {
     cloned.phaseCloaked = Boolean(enemy.phaseCloaked);
   }
+  if (enemy.reflectorDomeActive !== undefined) {
+    cloned.reflectorDomeActive = Boolean(enemy.reflectorDomeActive);
+  }
   return Object.freeze(cloned);
 }
 
@@ -334,6 +381,9 @@ function clonePossessionSnapshot(
   };
   if (possession.phaseCloaked !== undefined) {
     cloned.phaseCloaked = Boolean(possession.phaseCloaked);
+  }
+  if (possession.reflectorDomeActive !== undefined) {
+    cloned.reflectorDomeActive = Boolean(possession.reflectorDomeActive);
   }
   if (possession.obstacleVersion !== undefined) {
     cloned.obstacleVersion = Math.max(
@@ -366,6 +416,80 @@ function clonePossessionSnapshot(
           height: Math.max(0, sanitizeFinite(gate.height)),
           activeNow: Boolean(gate.activeNow),
           telegraphing: Boolean(gate.telegraphing),
+        }),
+      ),
+    );
+  }
+  if (possession.resonanceObstacleVersion !== undefined) {
+    cloned.resonanceObstacleVersion = Math.max(
+      0,
+      Math.floor(sanitizeFinite(possession.resonanceObstacleVersion)),
+    );
+  }
+  if (possession.totalReflectedBolts !== undefined) {
+    cloned.totalReflectedBolts = Math.max(
+      0,
+      Math.floor(sanitizeFinite(possession.totalReflectedBolts)),
+    );
+  }
+  if (possession.revealedWallCount !== undefined) {
+    cloned.revealedWallCount = Math.max(
+      0,
+      Math.floor(sanitizeFinite(possession.revealedWallCount)),
+    );
+  }
+  if (possession.rungPillarCount !== undefined) {
+    cloned.rungPillarCount = Math.max(
+      0,
+      Math.floor(sanitizeFinite(possession.rungPillarCount)),
+    );
+  }
+  if (possession.hiddenWalls !== undefined) {
+    cloned.hiddenWalls = Object.freeze(
+      possession.hiddenWalls.map((wall) =>
+        Object.freeze({
+          id: wall.id,
+          x: sanitizeFinite(wall.x),
+          y: sanitizeFinite(wall.y),
+          width: Math.max(0, sanitizeFinite(wall.width)),
+          height: Math.max(0, sanitizeFinite(wall.height)),
+          revealed: Boolean(wall.revealed),
+          revealRemainingSec: Math.max(0, sanitizeFinite(wall.revealRemainingSec)),
+        }),
+      ),
+    );
+  }
+  if (possession.tuningPillars !== undefined) {
+    cloned.tuningPillars = Object.freeze(
+      possession.tuningPillars.map((pillar) =>
+        Object.freeze({
+          id: pillar.id,
+          x: sanitizeFinite(pillar.x),
+          y: sanitizeFinite(pillar.y),
+          width: Math.max(0, sanitizeFinite(pillar.width)),
+          height: Math.max(0, sanitizeFinite(pillar.height)),
+          pitchIndex: Math.max(1, Math.floor(sanitizeFinite(pillar.pitchIndex, 1))),
+          rung: Boolean(pillar.rung),
+          ringCount: Math.max(0, Math.floor(sanitizeFinite(pillar.ringCount))),
+          ringRemainingSec: Math.max(0, sanitizeFinite(pillar.ringRemainingSec)),
+        }),
+      ),
+    );
+  }
+  if (possession.activeBolts !== undefined) {
+    cloned.activeBolts = Object.freeze(
+      possession.activeBolts.map((bolt) =>
+        Object.freeze({
+          id: bolt.id,
+          x: sanitizeFinite(bolt.x),
+          y: sanitizeFinite(bolt.y),
+          vx: sanitizeFinite(bolt.vx),
+          vy: sanitizeFinite(bolt.vy),
+          damage: Math.max(0, sanitizeFinite(bolt.damage)),
+          radius: Math.max(0, sanitizeFinite(bolt.radius)),
+          reflected: Boolean(bolt.reflected),
+          reflectedCount: Math.max(0, Math.floor(sanitizeFinite(bolt.reflectedCount))),
+          sourceEnemyId: bolt.sourceEnemyId ?? null,
         }),
       ),
     );
