@@ -517,6 +517,14 @@ export type {
   HeroWalkStep,
 } from './render/HeroSpriteRenderer';
 export {
+  MAGNET_THERMAL_PALETTE,
+  MagnetThermalRenderer,
+  createMagnetThermalRenderer,
+} from './render/MagnetThermalRenderer';
+export type {
+  MagnetThermalRenderContext,
+} from './render/MagnetThermalRenderer';
+export {
   LOW_CROWN_PARALLAX_PALETTE,
   PARALLAX_LAYER_SPECS,
   PARALLAX_SCROLL_FACTORS,
