@@ -342,7 +342,7 @@ export type {
   CollisionResult,
   TileCollisionProvider,
 } from './physics/CollisionSolver';
-export {
+export { 
   GROUND_COYOTE_TIME_SEC,
   GROUND_JUMP_AIR_BRAKE_DECEL,
   GROUND_JUMP_AIR_STEER_ACCEL,
@@ -408,7 +408,7 @@ export type {
   PlayerFlightInput,
   StaminaRateContext,
 } from './physics/PlayerController';
-export {
+export { 
   HAT_DEFLECT_RING_DURATION_SEC,
   HAT_DEFLECT_SPARK_COUNT,
   HAT_GLINT_EMIT_INTERVAL_SEC,
@@ -455,7 +455,7 @@ export type {
   HeroThrusterVisualMode,
   HeroWalkStep,
 } from './render/HeroSpriteRenderer';
-export {
+export { 
   LOW_CROWN_PARALLAX_PALETTE,
   PARALLAX_LAYER_SPECS,
   PARALLAX_SCROLL_FACTORS,
@@ -542,6 +542,28 @@ export type {
   RemoteSpritePixelGrid,
   RemoteSwitchVisualState,
 } from './render/RemoteInteractableRenderer';
+export {
+  BOLT_EMITTER_SPRITE_SIZE,
+  BOLT_NORMAL_SPRITE_SIZE,
+  BOLT_REFLECTED_SPRITE_SIZE,
+  MAX_RESONANCE_RENDERER_PULSES,
+  RESONANCE_PILLAR_SPRITE_HEIGHT,
+  RESONANCE_PILLAR_SPRITE_WIDTH,
+  RESONANCE_REFLECTOR_PALETTE,
+  RESONANCE_WALL_TILE_SIZE,
+  ResonanceReflectorRenderer,
+  buildBoltEmitterPixelGrid,
+  buildEnergyBoltPixelGrid,
+  buildHiddenAcousticWallTileGrid,
+  buildTuningPillarPixelGrid,
+  createResonanceReflectorRenderer,
+} from './render/ResonanceReflectorRenderer';
+export type {
+  ResonancePixelGrid,
+  ResonanceReflectorRenderContext,
+  ResonanceReflectorRendererOptions,
+  ResonanceReflectorRendererSnapshot,
+} from './render/ResonanceReflectorRenderer';
 export {
   LOW_CROWN_DIEGETIC_PLAQUES,
   LOW_CROWN_PLAYGROUND_ALL_COLLIDERS,
