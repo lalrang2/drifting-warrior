@@ -260,6 +260,38 @@ export type {
   TileBlockedPredicate,
 } from './entities/RoundEnemyAi';
 export {
+  TURRET_BARREL_MUZZLE_OFFSET_PX,
+  TURRET_BASE_MAX_HP,
+  TURRET_BODY_SIZE_PX,
+  TURRET_BOLT_DAMAGE,
+  TURRET_BOLT_SPEED,
+  TURRET_BURST_INTERVAL_SEC,
+  TURRET_DEFAULT_COOLDOWN_SEC,
+  TURRET_FIRE_RECOVERY_SEC,
+  TURRET_HITBOX_RADIUS,
+  TURRET_REWARD_DESTROY_STUN_SEC,
+  TURRET_STAGE_HP_SCALE,
+  TURRET_TELEGRAPH_DURATION_SEC,
+  TURRET_TELEGRAPH_LOCK_PROGRESS,
+  TURRET_TRACK_CONFIRM_SEC,
+  TURRET_VISION_RADIUS_HIGH,
+  TURRET_VISION_RADIUS_NORMAL,
+  SecurityTurret,
+  SecurityTurretManager,
+  createLowCrownSecurityTurrets,
+  createSecurityTurret,
+  createSecurityTurretManager,
+} from './entities/SecurityTurret';
+export type {
+  SecurityTurretDefinition,
+  SecurityTurretManagerOptions,
+  SecurityTurretSnapshot,
+  SecurityTurretState,
+  SecurityTurretStepContext,
+  SecurityTurretStepSummary,
+  TurretMountOrientation,
+} from './entities/SecurityTurret';
+export {
   AI_STAGE_HP_SCALE,
   HERO_BASE_STRIKE_DMG,
   HERO_MAX_ART_STRIKE_DMG,
@@ -414,6 +446,33 @@ export type {
   PossessionStepInput,
   PossessionStepResult,
 } from './mechanics/PossessionFramework';
+export {
+  MAX_PROJECTILE_IMPACT_BURSTS,
+  MAX_PROJECTILE_POOL_SIZE,
+  PROJECTILE_DEFAULT_DAMAGE,
+  PROJECTILE_DEFAULT_MAX_LIFE_SEC,
+  PROJECTILE_DEFAULT_RADIUS,
+  PROJECTILE_DEFAULT_SPEED,
+  PROJECTILE_REFLECTED_RADIUS,
+  PROJECTILE_REFLECT_DAMAGE_MULT,
+  PROJECTILE_REFLECT_SPEED_MULT,
+  ProjectilePool,
+  SHIELD_REFLECTOR_DOME_RADIUS,
+  createProjectilePool,
+} from './mechanics/ProjectilePool';
+export type {
+  PooledProjectileSnapshot,
+  ProjectileCombatDamageHandler,
+  ProjectileImpactBurst,
+  ProjectileKind,
+  ProjectileOwnerFaction,
+  ProjectilePoolOptions,
+  ProjectilePoolSnapshot,
+  ProjectilePoolStepContext,
+  ProjectilePoolStepResult,
+  ProjectileSpawnOptions,
+  ProjectileTurretTarget,
+} from './mechanics/ProjectilePool';
 export * from './mechanics/RemoteInteractables';
 export * from './mechanics/ResonanceReflectorAbilities';
 export {
@@ -706,6 +765,24 @@ export type {
   ResonanceReflectorRendererOptions,
   ResonanceReflectorRendererSnapshot,
 } from './render/ResonanceReflectorRenderer';
+export {
+  TURRET_BASE_SPRITE_SIZE,
+  TURRET_BOLT_NORMAL_SPRITE_SIZE,
+  TURRET_BOLT_REFLECTED_SPRITE_SIZE,
+  TURRET_HEAD_SPRITE_SIZE,
+  TURRET_PROJECTILE_PALETTE,
+  TurretProjectileRenderer,
+  buildDestroyedTurretPixelGrid,
+  buildTurretBasePixelGrid,
+  buildTurretBoltPixelGrid,
+  buildTurretHeadPixelGrid,
+  createTurretProjectileRenderer,
+} from './render/TurretProjectileRenderer';
+export type {
+  TurretProjectilePixelGrid,
+  TurretProjectileRenderContext,
+  TurretProjectileRenderOptions,
+} from './render/TurretProjectileRenderer';
 export {
   LOW_CROWN_DIEGETIC_PLAQUES,
   LOW_CROWN_PLAYGROUND_ALL_COLLIDERS,

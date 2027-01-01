@@ -65,7 +65,7 @@
 - [x] M028.2.1.1: Re-export CombatPrimitives, CombatSystem, and CombatRenderer from src/engine/index.ts.
 - [x] M028.3: Create src/engine/render/CombatRenderer.ts (3-tone pixel wind-arc slashes, golden parry rings, readable round hitboxes, repair channel glow), update QaBridge.ts with combat telemetry, export M028 symbols in src/engine/index.ts, and wire CombatSystem + CombatRenderer into src/App.tsx.
 - [x] M029: Round Enemy AI State Machine — Patrol, 400ms amber/red optical flash telegraph, pursue, attack cooldown, and stun states for round robots.
-- [ ] M030: Security Turrets & Pooled Projectiles — Telegraphed energy-bolt turrets, Shield Sphere reflection routing, and pooled projectile updates.
+- [x] M030: Security Turrets & Pooled Projectiles — Telegraphed energy-bolt turrets, Shield Sphere reflection routing, and pooled projectile updates.
 - [ ] M031: Ancient Arts Framework & Art #1 (Stamina Expansion) — Modular Ancient Arts unlock system expanding max stamina 100 -> 140 and scaling player DPS x1.28 per Act.
 - [ ] M032: Ancient Arts #2, #3 & #4 — Implement Resonance Pulse, Air-Dash, and Shield Aura active/passive abilities with clean HUD cooldown indicators.
 - [ ] M033: AI Escalation Manager — src/engine/entities/AiEscalationManager.ts tracking global aiAwarenessStage (0: Unaware at Story start -> 4: Final Mobilization) with x1.12 HP scaling outpaced by player Ancient Arts.
