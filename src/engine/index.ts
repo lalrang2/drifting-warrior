@@ -72,7 +72,7 @@ export type {
   KeybindMap,
   MouseButtonToken,
 } from './core/InputBindings';
-export {
+export { 
   DEFAULT_BUFFERED_ACTIONS,
   INPUT_BUFFER_WINDOW_MS,
   INPUT_BUFFER_WINDOW_SEC,
@@ -292,6 +292,56 @@ export type {
   TurretMountOrientation,
 } from './entities/SecurityTurret';
 export {
+  ANCIENT_ART_AI_HP_SCALE_PER_STAGE,
+  ANCIENT_ART_AIR_DASH_COOLDOWN_SEC,
+  ANCIENT_ART_AIR_DASH_DURATION_SEC,
+  ANCIENT_ART_AIR_DASH_IFRAMES_SEC,
+  ANCIENT_ART_AIR_DASH_SPEED,
+  ANCIENT_ART_AIR_DASH_STAMINA_COST,
+  ANCIENT_ART_DPS_SCALE_PER_ACT,
+  ANCIENT_ART_GROUND_REGEN_BASE,
+  ANCIENT_ART_GROUND_REGEN_EXPANDED,
+  ANCIENT_ART_IDS,
+  ANCIENT_ART_MAX_SCALING_RANK,
+  ANCIENT_ART_RESONANCE_BASE_DMG,
+  ANCIENT_ART_RESONANCE_COOLDOWN_SEC,
+  ANCIENT_ART_RESONANCE_DURATION_SEC,
+  ANCIENT_ART_RESONANCE_RADIUS_PX,
+  ANCIENT_ART_RESONANCE_STAMINA_COST,
+  ANCIENT_ART_SHIELD_AURA_ABSORB_CAP,
+  ANCIENT_ART_SHIELD_AURA_COOLDOWN_SEC,
+  ANCIENT_ART_SHIELD_AURA_DURATION_SEC,
+  ANCIENT_ART_SHIELD_AURA_REFLECT_MULT,
+  ANCIENT_ART_SHIELD_AURA_STAMINA_COST,
+  ANCIENT_ART_SPECS,
+  ANCIENT_ART_STAMINA_BASE_MAX,
+  ANCIENT_ART_STAMINA_EXPANDED_MAX,
+  AncientArtsSystem,
+  computeAncientArtAiHpMultiplier,
+  computeAncientArtDpsMultiplier,
+  computeAncientArtScaledDamage,
+  computeAncientArtScalingAdvantage,
+  computeResonancePulseScaledDamage,
+  createAncientArtsSystem,
+  getAncientArtSpec,
+  isAncientArtId,
+  resolveActScalingRank,
+  resolveAncientArtScalingRank,
+} from './mechanics/AncientArts';
+export type {
+  AncientArtActivationFailureReason,
+  AncientArtActivationResult,
+  AncientArtId,
+  AncientArtKind,
+  AncientArtScalingInput,
+  AncientArtSlotSnapshot,
+  AncientArtSpec,
+  AncientArtUnlockOptions,
+  AncientArtUnlockResult,
+  AncientArtsSnapshot,
+  AncientArtsSystemOptions,
+} from './mechanics/AncientArts';
+export {
   AI_STAGE_HP_SCALE,
   HERO_BASE_STRIKE_DMG,
   HERO_MAX_ART_STRIKE_DMG,
@@ -306,7 +356,7 @@ export type {
 } from './mechanics/CombatPossessionVerifier';
 export * from './mechanics/CombatPrimitives';
 export * from './mechanics/CombatSystem';
-export {
+export { 
   HAT_CATCH_RADIUS,
   HAT_HITBOX_RADIUS,
   HAT_MAX_RANGE,
@@ -627,7 +677,7 @@ export type {
   HatVisualEffectsSnapshot,
   HatVisualRenderContext,
 } from './render/HatVisualEffects';
-export { 
+export {
   HERO_BODY_HEIGHT,
   HERO_BODY_WIDTH,
   HERO_HAT_HEIGHT,
@@ -656,7 +706,7 @@ export type {
   HeroWalkStep,
 } from './render/HeroSpriteRenderer';
 export * from './render/MagnetThermalRenderer';
-export { 
+export {
   LOW_CROWN_PARALLAX_PALETTE,
   PARALLAX_LAYER_SPECS,
   PARALLAX_SCROLL_FACTORS,
@@ -700,7 +750,7 @@ export type {
   ParticleShape,
   ParticleSpawnOptions,
 } from './render/ParticlePool';
-export {
+export { 
   LOW_CROWN_PALETTE,
   LOW_CROWN_WORLD_HEIGHT,
   LOW_CROWN_WORLD_WIDTH,
@@ -714,7 +764,7 @@ export type {
 } from './render/PixelCanvas';
 export * from './render/PossessionObstacleRenderer';
 export * from './render/PossessionRenderer';
-export {
+export { 
   MAX_REMOTE_VISUAL_HEX_FLASHES,
   REMOTE_BELL_SPRITE_SIZE,
   REMOTE_INTERACTABLE_PALETTE,
