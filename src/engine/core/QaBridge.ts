@@ -210,6 +210,40 @@ export interface QaPossessionSnapshot {
   activeScrapProjectiles?: readonly QaScrapProjectileSnapshot[];
 }
 
+export interface QaCombatSweepSnapshot {
+  id: number;
+  kind: string;
+  x: number;
+  y: number;
+  radius: number;
+  damage: number;
+  parryActive: boolean;
+  remainingSec: number;
+}
+
+export interface QaCombatSnapshot {
+  hp: number;
+  maxHp: number;
+  repairCharges: number;
+  maxRepairCharges: number;
+  isInvulnerable: boolean;
+  invulnerableRemainingSec: number;
+  strikeCooldownRemainingSec: number;
+  comboStep: 0 | 1 | 2;
+  parryWindowRemainingSec: number;
+  isHealing: boolean;
+  healChannelRemainingSec: number;
+  isKnockedOut: boolean;
+  knockoutRemainingSec: number;
+  takedownCount: number;
+  strikeDamageHit1: number;
+  strikeDamageHit2: number;
+  hatStrikeDamage: number;
+  activeSanctuaryId: string;
+  heroHitbox: { x: number; y: number; radius: number };
+  activeSweep: QaCombatSweepSnapshot | null;
+}
+
 export interface QaSnapshot {
   fps: number;
   tickCount: number;
@@ -226,6 +260,7 @@ export interface QaSnapshot {
   worldBounds?: QaWorldBounds;
   remoteInteractables?: readonly QaRemoteInteractableSnapshot[];
   possession?: QaPossessionSnapshot;
+  combat?: QaCombatSnapshot;
 }
 
 export interface QaSnapshotSource {
@@ -244,6 +279,7 @@ export interface QaSnapshotSource {
   getWorldBounds?: () => QaWorldBounds | undefined;
   getRemoteInteractables?: () => readonly QaRemoteInteractableSnapshot[] | undefined;
   getPossession?: () => QaPossessionSnapshot | undefined;
+  getCombat?: () => QaCombatSnapshot | undefined;
   setStaminaForTest?: (value: number) => number | void;
   triggerPossessionForTest?: (enemyId: string) => boolean;
   releasePossessionForTest?: () => boolean;
@@ -646,6 +682,51 @@ function clonePossessionSnapshot(
   return Object.freeze(cloned);
 }
 
+function cloneCombatSnapshot(
+  combat: QaCombatSnapshot | undefined,
+): QaCombatSnapshot | undefined {
+  if (!combat) {
+    return undefined;
+  }
+  return Object.freeze({
+    hp: Math.max(0, sanitizeFinite(combat.hp)),
+    maxHp: Math.max(1, sanitizeFinite(combat.maxHp, 100)),
+    repairCharges: Math.max(0, Math.floor(sanitizeFinite(combat.repairCharges))),
+    maxRepairCharges: Math.max(1, Math.floor(sanitizeFinite(combat.maxRepairCharges, 3))),
+    isInvulnerable: Boolean(combat.isInvulnerable),
+    invulnerableRemainingSec: Math.max(0, sanitizeFinite(combat.invulnerableRemainingSec)),
+    strikeCooldownRemainingSec: Math.max(0, sanitizeFinite(combat.strikeCooldownRemainingSec)),
+    comboStep: combat.comboStep,
+    parryWindowRemainingSec: Math.max(0, sanitizeFinite(combat.parryWindowRemainingSec)),
+    isHealing: Boolean(combat.isHealing),
+    healChannelRemainingSec: Math.max(0, sanitizeFinite(combat.healChannelRemainingSec)),
+    isKnockedOut: Boolean(combat.isKnockedOut),
+    knockoutRemainingSec: Math.max(0, sanitizeFinite(combat.knockoutRemainingSec)),
+    takedownCount: Math.max(0, Math.floor(sanitizeFinite(combat.takedownCount))),
+    strikeDamageHit1: Math.max(0, sanitizeFinite(combat.strikeDamageHit1)),
+    strikeDamageHit2: Math.max(0, sanitizeFinite(combat.strikeDamageHit2)),
+    hatStrikeDamage: Math.max(0, sanitizeFinite(combat.hatStrikeDamage)),
+    activeSanctuaryId: combat.activeSanctuaryId ?? 'low_crown_spawn_pad',
+    heroHitbox: Object.freeze({
+      x: sanitizeFinite(combat.heroHitbox?.x),
+      y: sanitizeFinite(combat.heroHitbox?.y),
+      radius: Math.max(1, sanitizeFinite(combat.heroHitbox?.radius, 7)),
+    }),
+    activeSweep: combat.activeSweep
+      ? Object.freeze({
+          id: Math.max(0, Math.floor(sanitizeFinite(combat.activeSweep.id))),
+          kind: combat.activeSweep.kind,
+          x: sanitizeFinite(combat.activeSweep.x),
+          y: sanitizeFinite(combat.activeSweep.y),
+          radius: Math.max(1, sanitizeFinite(combat.activeSweep.radius, 12)),
+          damage: Math.max(0, sanitizeFinite(combat.activeSweep.damage)),
+          parryActive: Boolean(combat.activeSweep.parryActive),
+          remainingSec: Math.max(0, sanitizeFinite(combat.activeSweep.remainingSec)),
+        })
+      : null,
+  });
+}
+
 export class QaBridge {
   private source: QaSnapshotSource | null = null;
   private readonly api: DwQaApi;
@@ -727,6 +808,7 @@ export class QaBridge {
       src?.getRemoteInteractables?.(),
     );
     const possession = clonePossessionSnapshot(src?.getPossession?.());
+    const combat = cloneCombatSnapshot(src?.getCombat?.());
 
     const snapshot: QaSnapshot = {
       fps: sanitizeFinite(src?.getFps() ?? 0),
@@ -736,29 +818,30 @@ export class QaBridge {
       paused: Boolean(src?.isPaused() ?? false),
       canvasWidth: Math.max(1, Math.floor(sanitizeFinite(canvasSize.width, VIRTUAL_WIDTH))),
       canvasHeight: Math.max(1, Math.floor(sanitizeFinite(canvasSize.height, VIRTUAL_HEIGHT))),
-      pixelScale: Math.max(1, sanitizeFinite(src?.getPixelScale() ?? 1, 1)),
+      pixelScale: Math.max(1, Math.floor(sanitizeFinite(src?.getPixelScale() ?? 1, 1))),
       imageSmoothingEnabled: Boolean(src?.getImageSmoothingEnabled() ?? false),
     };
-
-    if (camera !== undefined) {
+    if (camera) {
       snapshot.camera = camera;
     }
-    if (player !== undefined) {
+    if (player) {
       snapshot.player = player;
     }
-    if (hat !== undefined) {
+    if (hat) {
       snapshot.hat = hat;
     }
-    if (worldBounds !== undefined) {
+    if (worldBounds) {
       snapshot.worldBounds = worldBounds;
     }
-    if (remoteInteractables !== undefined) {
+    if (remoteInteractables) {
       snapshot.remoteInteractables = remoteInteractables;
     }
-    if (possession !== undefined) {
+    if (possession) {
       snapshot.possession = possession;
     }
-
+    if (combat) {
+      snapshot.combat = combat;
+    }
     return Object.freeze(snapshot);
   }
 
@@ -766,28 +849,22 @@ export class QaBridge {
     return this.api;
   }
 
-  public attachToWindow(target?: Window): DwQaApi {
-    const win = target ?? (typeof window !== 'undefined' ? window : undefined);
+  public attachToWindow(targetWindow?: Window | null): DwQaApi {
+    const win =
+      targetWindow === undefined
+        ? typeof window !== 'undefined'
+          ? window
+          : null
+        : targetWindow;
     if (win) {
       win.__DW_QA__ = this.api;
     }
     return this.api;
   }
-
-  public detachFromWindow(target?: Window): void {
-    const win = target ?? (typeof window !== 'undefined' ? window : undefined);
-    if (win && win.__DW_QA__ === this.api) {
-      delete win.__DW_QA__;
-    }
-  }
 }
 
 export const engineQaBridge = new QaBridge();
 
-export function attachQaBridge(target?: Window): DwQaApi {
-  return engineQaBridge.attachToWindow(target);
-}
-
-if (typeof window !== 'undefined') {
-  engineQaBridge.attachToWindow(window);
+export function attachQaBridge(targetWindow?: Window | null): DwQaApi {
+  return engineQaBridge.attachToWindow(targetWindow);
 }

@@ -116,6 +116,8 @@ export {
 export type {
   DwQaApi,
   QaCameraSnapshot,
+  QaCombatSnapshot,
+  QaCombatSweepSnapshot,
   QaCrackedStoneSnapshot,
   QaHatSnapshot,
   QaHiddenAcousticWallSnapshot,
@@ -358,7 +360,7 @@ export type {
 } from './mechanics/PossessionFramework';
 export * from './mechanics/RemoteInteractables';
 export * from './mechanics/ResonanceReflectorAbilities';
-export {
+export { 
   AIR_BRAKE_DAMPING,
   AIR_BRAKE_MICRO_DRIFT_EPSILON,
   WALL_BOUNCE_HIT_STOP_FRAMES,
@@ -472,7 +474,7 @@ export type {
   StaminaRateContext,
 } from './physics/PlayerController';
 export * from './render/CombatRenderer';
-export { 
+export {
   HAT_DEFLECT_RING_DURATION_SEC,
   HAT_DEFLECT_SPARK_COUNT,
   HAT_GLINT_EMIT_INTERVAL_SEC,
@@ -541,7 +543,7 @@ export type {
   ParallaxPaletteConfig,
   ParallaxRendererOptions,
 } from './render/ParallaxRenderer';
-export {
+export { 
   HERO_AIR_BRAKE_MIST_INTERVAL_SEC,
   HERO_FOOTSTEP_DUST_INTERVAL_SEC,
   HERO_JUMP_TAKEOFF_DUST_COUNT,
