@@ -204,6 +204,62 @@ export type {
   VesselDamageResult,
 } from './entities/PossessableEnemy';
 export {
+  AI_ALERT_DURATION_SEC,
+  AI_DEFAULT_COOLDOWN_SEC,
+  AI_LEAD_FACTOR_BY_STAGE,
+  AI_LEASH_DISTANCE,
+  AI_LEASH_TIMEOUT_SEC,
+  AI_MAX_ATTACK_TOKENS,
+  AI_MELEE_ATTACK_DURATION_SEC,
+  AI_MELEE_ATTACK_RANGE_PX,
+  AI_PATROL_RANGE_X,
+  AI_POST_POSSESSION_COOLDOWN_SEC,
+  AI_POST_STUN_COOLDOWN_SEC,
+  AI_RANGED_ATTACK_DURATION_SEC,
+  AI_RANGED_BOLT_DAMAGE,
+  AI_RANGED_ORBIT_IDEAL_DIST,
+  AI_RANGED_ORBIT_MAX_DIST,
+  AI_RANGED_ORBIT_MIN_DIST,
+  AI_RANGED_PROJECTILE_SPEED,
+  AI_SCOUT_DODGE_COOLDOWN_SEC,
+  AI_SCOUT_DODGE_DETECT_RADIUS,
+  AI_SCOUT_DODGE_DISTANCE_PX,
+  AI_SCOUT_DODGE_DURATION_SEC,
+  AI_SEPARATION_RADIUS,
+  AI_STAMINA_FALL_PREDICT_SEC,
+  AI_TELEGRAPH_DURATION_SEC,
+  AI_TELEGRAPH_LOCK_PROGRESS,
+  AI_VISION_RADIUS_HIGH,
+  AI_VISION_RADIUS_NORMAL,
+  AI_WALL_PROBE_DISTANCE_PX,
+  AI_WHISKER_COUNT,
+  AI_WHISKER_LENGTH_PX,
+  CombatCoordinator,
+  RoundEnemyAiUnit,
+  computeLeadInterceptPoint,
+  computeWhiskerSteering,
+  createCombatCoordinator,
+  createRoundEnemyAiUnit,
+  getEnemyTacticalRole,
+  getLeadFactorForStage,
+  getVisionRadiusForStage,
+  hasTileGridLineOfSight,
+} from './entities/RoundEnemyAi';
+export type {
+  CombatCoordinatorOptions,
+  CombatCoordinatorStepResult,
+  OpticalFlashPhase,
+  RoundEnemyAiHatThreat,
+  RoundEnemyAiHeroTarget,
+  RoundEnemyAiSnapshot,
+  RoundEnemyAiState,
+  RoundEnemyAiStepContext,
+  RoundEnemyAiUnitOptions,
+  RoundEnemyAttackEvent,
+  RoundEnemyTacticalRole,
+  TileBlockedPredicate,
+} from './entities/RoundEnemyAi';
+export {
   AI_STAGE_HP_SCALE,
   HERO_BASE_STRIKE_DMG,
   HERO_MAX_ART_STRIKE_DMG,
@@ -360,7 +416,7 @@ export type {
 } from './mechanics/PossessionFramework';
 export * from './mechanics/RemoteInteractables';
 export * from './mechanics/ResonanceReflectorAbilities';
-export { 
+export {
   AIR_BRAKE_DAMPING,
   AIR_BRAKE_MICRO_DRIFT_EPSILON,
   WALL_BOUNCE_HIT_STOP_FRAMES,
@@ -475,6 +531,25 @@ export type {
 } from './physics/PlayerController';
 export * from './render/CombatRenderer';
 export {
+  ENEMY_AI_RENDER_PALETTE,
+  ENEMY_ALERT_BADGE_H,
+  ENEMY_ALERT_BADGE_W,
+  ENEMY_OPTICAL_EYE_SIZE,
+  ENEMY_STUN_STAR_SIZE,
+  ENEMY_TELEGRAPH_RING_MAX_RADIUS,
+  ENEMY_TELEGRAPH_RING_MIN_RADIUS,
+  EnemyAiRenderer,
+  buildAlertBadgeGrid,
+  buildFallbackChassisGrid,
+  buildOpticalFlashGrid,
+  buildStunStarGrid,
+  createEnemyAiRenderer,
+} from './render/EnemyAiRenderer';
+export type {
+  EnemyAiPixelGrid,
+  EnemyAiRenderOptions,
+} from './render/EnemyAiRenderer';
+export {
   HAT_DEFLECT_RING_DURATION_SEC,
   HAT_DEFLECT_SPARK_COUNT,
   HAT_GLINT_EMIT_INTERVAL_SEC,
@@ -493,7 +568,7 @@ export type {
   HatVisualEffectsSnapshot,
   HatVisualRenderContext,
 } from './render/HatVisualEffects';
-export {
+export { 
   HERO_BODY_HEIGHT,
   HERO_BODY_WIDTH,
   HERO_HAT_HEIGHT,
@@ -522,7 +597,7 @@ export type {
   HeroWalkStep,
 } from './render/HeroSpriteRenderer';
 export * from './render/MagnetThermalRenderer';
-export {
+export { 
   LOW_CROWN_PARALLAX_PALETTE,
   PARALLAX_LAYER_SPECS,
   PARALLAX_SCROLL_FACTORS,
@@ -543,7 +618,7 @@ export type {
   ParallaxPaletteConfig,
   ParallaxRendererOptions,
 } from './render/ParallaxRenderer';
-export { 
+export {
   HERO_AIR_BRAKE_MIST_INTERVAL_SEC,
   HERO_FOOTSTEP_DUST_INTERVAL_SEC,
   HERO_JUMP_TAKEOFF_DUST_COUNT,
