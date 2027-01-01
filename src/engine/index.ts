@@ -214,6 +214,8 @@ export type {
   CombatAndPossessionVerificationOptions,
   CombatAndPossessionVerificationResult,
 } from './mechanics/CombatPossessionVerifier';
+export * from './mechanics/CombatPrimitives';
+export * from './mechanics/CombatSystem';
 export {
   HAT_CATCH_RADIUS,
   HAT_HITBOX_RADIUS,
@@ -469,7 +471,8 @@ export type {
   PlayerFlightInput,
   StaminaRateContext,
 } from './physics/PlayerController';
-export {
+export * from './render/CombatRenderer';
+export { 
   HAT_DEFLECT_RING_DURATION_SEC,
   HAT_DEFLECT_SPARK_COUNT,
   HAT_GLINT_EMIT_INTERVAL_SEC,
