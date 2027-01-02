@@ -69,7 +69,7 @@
 - [x] M031: Ancient Arts Framework & Art #1 (Stamina Expansion) — Modular Ancient Arts unlock system expanding max stamina 100 -> 140 and scaling player DPS x1.28 per Act.
 - [x] M032: Ancient Arts #2, #3 & #4 — Implement Resonance Pulse, Air-Dash, and Shield Aura active/passive abilities with clean HUD cooldown indicators.
 - [x] M032.2: M032.2: Create src/engine/render/AncientArtsRenderer.ts (3-tone #1A1E33-outlined pixel-art Resonance Pulse ring, Air-Dash teal afterimages, and golden-teal Shield Aura ward) and src/ui/hud/AncientArtsHud.tsx (compact HUD cooldown indicators for Arts #1-#4).
-- [ ] M032.3: M032.3: Export all M032 symbols from src/engine/index.ts, wire AncientArtsSystem + AncientArtsAbilityRunner + AncientArtsRenderer + AncientArtsHud into PlayerController.ts, CombatSystem.ts, CoreHud.tsx, App.tsx, and QaBridge.ts.
+- [x] M032.3: M032.3: Export all M032 symbols from src/engine/index.ts, wire AncientArtsSystem + AncientArtsAbilityRunner + AncientArtsRenderer + AncientArtsHud into PlayerController.ts, CombatSystem.ts, CoreHud.tsx, App.tsx, and QaBridge.ts.
 - [ ] M033: AI Escalation Manager — src/engine/entities/AiEscalationManager.ts tracking global aiAwarenessStage (0: Unaware at Story start -> 4: Final Mobilization) with x1.12 HP scaling outpaced by player Ancient Arts.
 - [ ] M034: Multi-Phase Boss Engine Core — Reusable articulated 48x48-64x64 BossEngine.ts state machine with arena locks, phase transitions, and glowing weak-core hitboxes.
 - [ ] M035: Boss Telegraph & Attack Pattern Primitives — 600ms sweeping laser telegraphs, ground shockwaves, seeker orbs, and gravity-flip pulse attack building blocks.

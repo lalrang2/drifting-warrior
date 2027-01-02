@@ -72,7 +72,7 @@ export type {
   KeybindMap,
   MouseButtonToken,
 } from './core/InputBindings';
-export { 
+export {
   DEFAULT_BUFFERED_ACTIONS,
   INPUT_BUFFER_WINDOW_MS,
   INPUT_BUFFER_WINDOW_SEC,
@@ -341,6 +341,7 @@ export type {
   AncientArtsSnapshot,
   AncientArtsSystemOptions,
 } from './mechanics/AncientArts';
+export * from './mechanics/AncientArtsAbilities';
 export {
   AI_STAGE_HP_SCALE,
   HERO_BASE_STRIKE_DMG,
@@ -356,7 +357,7 @@ export type {
 } from './mechanics/CombatPossessionVerifier';
 export * from './mechanics/CombatPrimitives';
 export * from './mechanics/CombatSystem';
-export { 
+export {
   HAT_CATCH_RADIUS,
   HAT_HITBOX_RADIUS,
   HAT_MAX_RANGE,
@@ -638,6 +639,7 @@ export type {
   PlayerFlightInput,
   StaminaRateContext,
 } from './physics/PlayerController';
+export * from './render/AncientArtsRenderer';
 export * from './render/CombatRenderer';
 export {
   ENEMY_AI_RENDER_PALETTE,
@@ -750,7 +752,7 @@ export type {
   ParticleShape,
   ParticleSpawnOptions,
 } from './render/ParticlePool';
-export { 
+export {
   LOW_CROWN_PALETTE,
   LOW_CROWN_WORLD_HEIGHT,
   LOW_CROWN_WORLD_WIDTH,
@@ -764,7 +766,7 @@ export type {
 } from './render/PixelCanvas';
 export * from './render/PossessionObstacleRenderer';
 export * from './render/PossessionRenderer';
-export { 
+export {
   MAX_REMOTE_VISUAL_HEX_FLASHES,
   REMOTE_BELL_SPRITE_SIZE,
   REMOTE_INTERACTABLE_PALETTE,
@@ -793,7 +795,7 @@ export type {
   RemoteSpritePixelGrid,
   RemoteSwitchVisualState,
 } from './render/RemoteInteractableRenderer';
-export {
+export { 
   BOLT_EMITTER_SPRITE_SIZE,
   BOLT_NORMAL_SPRITE_SIZE,
   BOLT_REFLECTED_SPRITE_SIZE,
@@ -833,28 +835,4 @@ export type {
   TurretProjectileRenderContext,
   TurretProjectileRenderOptions,
 } from './render/TurretProjectileRenderer';
-export {
-  LOW_CROWN_DIEGETIC_PLAQUES,
-  LOW_CROWN_PLAYGROUND_ALL_COLLIDERS,
-  LOW_CROWN_PLAYGROUND_ONE_WAY_PLATFORMS,
-  LOW_CROWN_PLAYGROUND_SLOPES,
-  LOW_CROWN_PLAYGROUND_SOLID_PADS,
-  LOW_CROWN_PLAYGROUND_WALLS_AND_TERRACES,
-  LOW_CROWN_STAMINA_PADS,
-  LowCrownPlayground,
-  STAMINA_PAD_ACTIVE_MOTE_INTERVAL_SEC,
-  STAMINA_PAD_AMBIENT_MOTE_INTERVAL_SEC,
-  STAMINA_PAD_BONUS_RECHARGE_PER_SEC,
-  STAMINA_PAD_HEIGHT,
-  STAMINA_PAD_WIDTH,
-  applyLowCrownPlayground,
-  createLowCrownPlayground,
-  isHeroOnStaminaPad,
-  verifyLowCrownPlaygroundIntegrity,
-} from './world/LowCrownPlayground';
-export type {
-  DiegeticPlaque,
-  PlaygroundVerificationSummary,
-  StaminaPad,
-  StaminaPadStepResult,
-} from './world/LowCrownPlayground';
+export * from './world/LowCrownPlayground';
