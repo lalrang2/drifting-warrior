@@ -47,6 +47,12 @@ export type EngineEventMap = {
   'player:healed': { amount: number; currentHp: number; maxHp: number };
   'player:knockout': { respawnSanctuaryId: string };
   'player:ancientArtUnlocked': { artId: 1 | 2 | 3 | 4; name: string };
+  'player:ancientArtActivated': {
+    artId: 2 | 3 | 4;
+    name: string;
+    staminaCost: number;
+    cooldownSec: number;
+  };
   'hat:stateChanged': { state: HatState; targetId?: string };
   'possession:started': {
     archetype: PossessableArchetype;
@@ -59,6 +65,28 @@ export type EngineEventMap = {
     reason: 'manual' | 'expired' | 'destroyed';
   };
   'combat:parry': { reflectedDamage: number; staminaRestored: number };
+  'combat:resonancePulse': {
+    x: number;
+    y: number;
+    radiusPx: number;
+    damage: number;
+    hitTargetIds: string[];
+    interruptedTargetIds: string[];
+  };
+  'combat:airDash': {
+    x: number;
+    y: number;
+    dirX: number;
+    dirY: number;
+    speed: number;
+    durationSec: number;
+  };
+  'combat:shieldAuraAbsorbed': {
+    incomingDamage: number;
+    absorbedDamage: number;
+    overflowDamage: number;
+    source: string;
+  };
   'combat:aiAwarenessChanged': {
     stage: AiAwarenessStage;
     previousStage: AiAwarenessStage;
